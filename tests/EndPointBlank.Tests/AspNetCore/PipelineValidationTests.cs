@@ -68,6 +68,39 @@ public class PipelineValidationTests
     }
 
     [Fact]
+    public async Task The_middleware_only_in_a_map_branch_refuses_to_start()
+    {
+        await using var app = Build(new StubServer { Responder = Refuse });
+        app.Map("/other", b => b.UseEndPointBlank());
+        app.MapGet("/secret", () => "secret").WithMetadata(new EndPointBlankAuthorizedAttribute());
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => app.StartAsync());
+        Assert.Contains("branch", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_middleware_only_in_a_use_when_branch_refuses_to_start()
+    {
+        await using var app = Build(new StubServer { Responder = Refuse });
+        app.UseWhen(c => c.Request.Path.StartsWithSegments("/api"), b => b.UseEndPointBlank());
+        app.MapGet("/secret", () => "secret").WithMetadata(new EndPointBlankAuthorizedAttribute());
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => app.StartAsync());
+    }
+
+    [Fact]
+    public async Task The_middleware_in_a_branch_and_on_the_main_pipeline_starts_and_enforces()
+    {
+        await using var app = Build(new StubServer { Responder = Refuse });
+        app.UseWhen(c => c.Request.Path.StartsWithSegments("/api"), b => b.UseEndPointBlank());
+        app.UseEndPointBlank();
+        app.MapGet("/secret", () => "secret").WithMetadata(new EndPointBlankAuthorizedAttribute());
+        await app.StartAsync();
+
+        Assert.Equal(403, (int)(await app.GetTestClient().GetAsync("/secret")).StatusCode);
+    }
+
+    [Fact]
     public async Task Endpoint_filters_and_mvc_attributes_need_no_middleware()
     {
         await using var app = Build(

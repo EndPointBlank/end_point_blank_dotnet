@@ -19,22 +19,27 @@ internal sealed class EndPointBlankPipeline
     /// <summary>The <c>UseRouting()</c> marker ASP.NET Core sets on the application builder's properties.</summary>
     internal const string RoutingKey = "__EndpointRouteBuilder";
 
+    /// <summary>
+    /// The application-builder property <c>UseEndPointBlank()</c> sets to its <see cref="Registration"/>. A
+    /// <c>Map()</c>/<c>UseWhen()</c> branch gets a copy-on-write copy of its parent's properties, so a property set
+    /// inside a branch never reaches the main pipeline's builder.
+    /// </summary>
+    internal const string MiddlewareKey = "EndPointBlank.Middleware";
+
     public bool MiddlewareAdded { get; private set; }
-
-    public bool RoutingAddedBeforeMiddleware { get; private set; }
-
-    public IDictionary<string, object?>? Properties { get; private set; }
 
     public void RecordMiddleware(IApplicationBuilder app)
     {
         MiddlewareAdded = true;
-        RoutingAddedBeforeMiddleware = app.Properties.ContainsKey(RoutingKey);
-        Properties = app.Properties;
+        app.Properties[MiddlewareKey] = new Registration(app.Properties.ContainsKey(RoutingKey), app.Properties);
     }
 
-    /// <summary>Whether <c>UseRouting()</c> was called explicitly, but only after <c>UseEndPointBlank()</c>.</summary>
-    public bool RoutingAddedAfterMiddleware =>
-        MiddlewareAdded && !RoutingAddedBeforeMiddleware && Properties is not null && Properties.ContainsKey(RoutingKey);
+    /// <summary>One <c>UseEndPointBlank()</c> call.</summary>
+    internal sealed record Registration(bool RoutingAddedBeforeMiddleware, IDictionary<string, object?> Properties)
+    {
+        /// <summary>Whether <c>UseRouting()</c> was called explicitly, but only after <c>UseEndPointBlank()</c>.</summary>
+        public bool RoutingAddedAfterMiddleware => !RoutingAddedBeforeMiddleware && Properties.ContainsKey(RoutingKey);
+    }
 }
 
 /// <summary>
@@ -47,10 +52,12 @@ internal sealed class PipelineValidationStartupFilter : IStartupFilter
     public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
     {
         next(app);
-        Validate(app.ApplicationServices);
+        Validate(app.ApplicationServices, app.Properties);
     };
 
-    internal static void Validate(IServiceProvider services)
+    /// <param name="services">The application's services.</param>
+    /// <param name="mainPipeline">The properties of the main pipeline's builder, once it is configured.</param>
+    internal static void Validate(IServiceProvider services, IDictionary<string, object?> mainPipeline)
     {
         var endpoints = services.GetService<EndpointDataSource>()?.Endpoints;
         if (endpoints is null)
@@ -66,7 +73,19 @@ internal sealed class PipelineValidationStartupFilter : IStartupFilter
 
         var pipeline = services.GetService<EndPointBlankPipeline>();
         var list = string.Join(", ", unenforced);
-        if (pipeline is not { MiddlewareAdded: true })
+        var registration = mainPipeline.TryGetValue(EndPointBlankPipeline.MiddlewareKey, out var value)
+            ? value as EndPointBlankPipeline.Registration
+            : null;
+        if (registration is null && pipeline is { MiddlewareAdded: true })
+        {
+            throw new InvalidOperationException(
+                $"[EndPointBlankAuthorized]/[EndPointBlankAuthenticated] on {list} is enforced only by app.UseEndPointBlank(), " +
+                "which was added only inside a Map()/UseWhen()/MapWhen() branch, so requests outside that branch would be " +
+                "served unprotected. Add app.UseEndPointBlank() to the main pipeline after UseRouting(), or use " +
+                "RequireEndPointBlankAuthorization()/RequireEndPointBlankAuthentication() instead.");
+        }
+
+        if (registration is null)
         {
             throw new InvalidOperationException(
                 $"[EndPointBlankAuthorized]/[EndPointBlankAuthenticated] on {list} is enforced only by app.UseEndPointBlank(), " +
@@ -74,7 +93,7 @@ internal sealed class PipelineValidationStartupFilter : IStartupFilter
                 "UseRouting(), or use RequireEndPointBlankAuthorization()/RequireEndPointBlankAuthentication() instead.");
         }
 
-        if (pipeline.RoutingAddedAfterMiddleware)
+        if (registration.RoutingAddedAfterMiddleware)
         {
             throw new InvalidOperationException(
                 $"[EndPointBlankAuthorized]/[EndPointBlankAuthenticated] on {list} is enforced by app.UseEndPointBlank(), but " +

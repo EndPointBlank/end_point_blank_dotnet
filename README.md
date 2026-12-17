@@ -243,8 +243,8 @@ Route authorization is enforced with these, in order of preference:
 - `[EndPointBlankAuthorized]` / `[EndPointBlankAuthenticated]` on an MVC controller or action.
   These are authorization filters. On a minimal API endpoint they are only metadata, enforced
   by `UseEndPointBlank()` alone. So that such an endpoint is never served unprotected, the
-  application refuses to start when `UseEndPointBlank()` is missing or comes before an explicit
-  `UseRouting()`.
+  application refuses to start when `UseEndPointBlank()` is missing, comes before an explicit
+  `UseRouting()`, or is added only inside a `Map()`/`UseWhen()`/`MapWhen()` branch.
 
 CORS preflight requests (`OPTIONS` with `Origin` and `Access-Control-Request-Method`) to an
 endpoint with CORS metadata are not checked up front, because they carry no credentials and
