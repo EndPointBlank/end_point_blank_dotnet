@@ -12,7 +12,11 @@ public static partial class EndPointBlankSdk
 {
     private static readonly Lazy<EndPointBlankRuntime> Default = new(() => new EndPointBlankRuntime(new EndPointBlankOptions()));
 
-    /// <summary>The process-wide runtime, created on first use with <c>ENDPOINTBLANK_*</c> environment fallbacks.</summary>
+    /// <summary>
+    /// The process-wide runtime, created on first use with <c>ENDPOINTBLANK_*</c> environment fallbacks. It is never
+    /// disposed: in <see cref="LogMode.Delayed"/>, call <c>await EndPointBlankSdk.Current.FlushAsync()</c> before the
+    /// process exits, or reports still queued are lost.
+    /// </summary>
     public static EndPointBlankRuntime Current => Default.Value;
 
     /// <summary>

@@ -237,7 +237,9 @@ writers) still authenticate with HTTP Basic from the client ID and secret.
 Route authorization is enforced with these, in order of preference:
 
 - `RequireEndPointBlankAuthorization()` / `RequireEndPointBlankAuthentication()` on a minimal API
-  endpoint or group. They add an endpoint filter, which also works without the middleware.
+  endpoint or group. They add an endpoint filter, which also works without the middleware. Without
+  `UseEndPointBlank()` the check still runs, but the caller is not recorded on the request and no
+  `Deprecation`/`Sunset` headers are added: those two need the middleware.
 - `[EndPointBlankAuthorized]` / `[EndPointBlankAuthenticated]` on an MVC controller or action.
   These are authorization filters. On a minimal API endpoint they are only metadata, enforced
   by `UseEndPointBlank()` alone. So that such an endpoint is never served unprotected, the
@@ -312,7 +314,8 @@ date) headers to the response. It never overwrites a header the application set 
 `UseEndPointBlank()` adds `ReportInteractionMiddleware`. For each request, it:
 
 - stores the current request in an async-local `RequestStore`, keyed by `X-Request-Id` if
-  present, else a new GUID;
+  present, else a new GUID. The reported `path` is `Request.Path` without `PathBase`, as Python
+  reports `PATH_INFO` without `SCRIPT_NAME`;
 - sends the request payload before the endpoint runs. The body is buffered (up to 1 MiB; a longer
   body is not reported at all, since a cut-off document cannot be masked). Masking runs on the
   whole body first; only the masked body is then pruned by content type when over 10,000 bytes;
@@ -362,6 +365,10 @@ The provider always sends through the bounded background queue (500 entries, at 
 outbound requests; entries beyond the queue are dropped. Log entries are never masked: the
 message and, when an exception is logged, its type and message (`data.exception`) are sent as
 they are.
+
+With `LogMode.Direct` (the default, as in Python) the middleware sends the request and response
+rows inline, so while the log plane is down each request can wait up to about 48 seconds on
+retries, holding its request slot. For ASP.NET Core services, prefer `LogMode.Delayed`.
 
 Reports are sent as they are written (`LogMode.Direct`, the default), or queued for
 `WorkerCount` background workers per stream (`LogMode.Delayed`). The workers send batches of up
@@ -482,7 +489,9 @@ var org = await mgmt.GetOrganizationAsync();
 Console.WriteLine($"{org.Name} {org.Key?.Scope}");   // "read" or "write"
 ```
 
-Every call is async and takes a `CancellationToken`. Resources are grouped: `mgmt.ApiPackages`,
+Every call is async. The one-page calls take a `CancellationToken`; a `ListAll...Async`
+enumeration takes none, so pass one with `.WithCancellation(ct)` on the `await foreach`.
+Resources are grouped: `mgmt.ApiPackages`,
 `mgmt.Endpoints`, `mgmt.Clients`, `mgmt.Applications`, `mgmt.Environments` and
 `mgmt.Credentials`.
 
@@ -510,8 +519,12 @@ The key's organization is the target (the provider). The client it invites is th
 ```csharp
 var package = await mgmt.ApiPackages.CreateAsync("Orders read");
 var endpoint = (await mgmt.Endpoints.ListAsync(version: "1.0.0", limit: 1))[0];
-var production = await mgmt.Environments.ListAllAsync().FirstAsync(e => e.Production == true); // System.Linq.Async
-await mgmt.ApiPackages.AddEndpointAsync(package.Id!, endpoint.ApplicationId!, production.Id!,
+OrganizationEnvironment? production = null;
+await foreach (var environment in mgmt.Environments.ListAllAsync())
+{
+    if (environment.Production == true) { production = environment; break; }
+}
+await mgmt.ApiPackages.AddEndpointAsync(package.Id!, endpoint.ApplicationId!, production!.Id!,
     endpointId: endpoint.Id);                // omit for every endpoint of the application
 
 var client = await mgmt.Clients.CreateAsync("Globex",

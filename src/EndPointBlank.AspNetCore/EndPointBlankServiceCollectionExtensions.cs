@@ -16,7 +16,7 @@ public static class EndPointBlankServiceCollectionExtensions
     /// <summary>
     /// Adds the EndPointBlank runtime (a singleton <see cref="EndPointBlankRuntime"/>), the error reporting
     /// <see cref="IExceptionHandler"/> and, unless turned off, endpoint registration at startup. Settings not
-    /// given here fall back to the <c>END_POINT_BLANK_*</c> environment variables.
+    /// given here fall back to the <c>ENDPOINTBLANK_*</c> environment variables (<c>ENDPOINTBLANK_CLIENT_ID</c>, ...).
     /// </summary>
     /// <remarks>
     /// A runtime registered before this call is kept, so a test can supply one with a stub intake handler.

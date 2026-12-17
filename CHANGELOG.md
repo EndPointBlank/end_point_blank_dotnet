@@ -65,3 +65,13 @@ authentication to intake, and the same management API paths, headers and error c
   - an `IExceptionHandler` that reports once;
   - `IHttpClientBuilder.AddEndPointBlankTokens()`;
   - `logging.AddEndPointBlank()`, an `ILoggerProvider` that sends application logs.
+
+### Intentional differences from Python
+
+- Intake calls have one ~8 s budget per attempt covering connect and read (with a 3 s connect
+  timeout), in place of Python's separate 3 s connect and 5 s read timeouts. In practice the
+  two behave the same.
+- Request bodies are masked whole and then pruned to `ReportedBodyLimit`; response bodies are
+  masked whole and then cut to 1024 characters (Python cuts first). See Reporting above.
+- The `ILogger` provider (which Python has no counterpart of) always sends through the bounded
+  queue, whatever `LogMode` is.
