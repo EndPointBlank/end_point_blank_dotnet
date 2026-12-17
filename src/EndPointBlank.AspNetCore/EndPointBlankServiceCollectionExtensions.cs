@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -46,6 +47,8 @@ public static class EndPointBlankServiceCollectionExtensions
                 timeProvider: provider.GetService<TimeProvider>());
         });
 
+        services.TryAddSingleton<EndPointBlankPipeline>();
+        services.TryAddEnumerable(ServiceDescriptor.Transient<IStartupFilter, PipelineValidationStartupFilter>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IExceptionHandler, EndPointBlankExceptionHandler>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, EndpointRegistrar>());
         return services;
@@ -55,11 +58,19 @@ public static class EndPointBlankServiceCollectionExtensions
     /// Adds <see cref="ReportInteractionMiddleware"/>. Call it after <c>UseRouting()</c> (implicit in minimal
     /// hosting) so the matched route pattern and endpoint metadata are known, and before the endpoints run.
     /// </summary>
+    /// <remarks>
+    /// <see cref="EndPointBlankAuthorizedAttribute"/>/<see cref="EndPointBlankAuthenticatedAttribute"/> metadata on a
+    /// minimal API endpoint is enforced only by this middleware. The application refuses to start when such an
+    /// endpoint exists and this middleware is missing or runs before an explicit <c>UseRouting()</c>. CORS preflight
+    /// requests to an endpoint with CORS metadata are passed through unchecked (they carry no credentials), so the
+    /// order relative to <c>UseCors()</c> does not matter.
+    /// </remarks>
     /// <param name="app">The application.</param>
     /// <returns>The application.</returns>
     public static IApplicationBuilder UseEndPointBlank(this IApplicationBuilder app)
     {
         ArgumentNullException.ThrowIfNull(app);
+        app.ApplicationServices.GetService<EndPointBlankPipeline>()?.RecordMiddleware(app);
         return app.UseMiddleware<ReportInteractionMiddleware>();
     }
 
@@ -127,7 +138,7 @@ public static class EndPointBlankServiceCollectionExtensions
         where TBuilder : IEndpointConventionBuilder
     {
         ArgumentNullException.ThrowIfNull(builder);
-        builder.WithMetadata(check);
+        builder.WithMetadata(check, EndPointBlankFilterEnforced.Instance);
         builder.AddEndpointFilter(async (context, next) =>
         {
             var refusal = await EndPointBlankGate.CheckAsync(context.HttpContext, check.Check).ConfigureAwait(false);

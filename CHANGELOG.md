@@ -57,7 +57,9 @@ authentication to intake, and the same management API paths, headers and error c
 - **ASP.NET Core** (`EndPointBlank.AspNetCore`):
   - `services.AddEndPointBlank(...)` and `app.UseEndPointBlank()`;
   - `RequireEndPointBlankAuthorization()`/`RequireEndPointBlankAuthentication()` endpoint
-    filters, and `[EndPointBlankAuthorized]`/`[EndPointBlankAuthenticated]` for MVC;
+    filters, and `[EndPointBlankAuthorized]`/`[EndPointBlankAuthenticated]` for MVC. On a minimal
+    API endpoint the attributes need `UseEndPointBlank()` after routing; the application refuses
+    to start otherwise, so they never fail open. CORS preflights are passed through unchecked;
   - `WithEndPointBlankVersions(...)`/`[EndPointBlankVersions]`;
   - endpoint registration from `EndpointDataSource` at startup;
   - an `IExceptionHandler` that reports once;

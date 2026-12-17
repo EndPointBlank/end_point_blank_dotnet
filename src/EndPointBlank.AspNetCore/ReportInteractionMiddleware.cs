@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Cors.Infrastructure;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -85,7 +86,9 @@ public sealed class ReportInteractionMiddleware
         var aborted = false;
         try
         {
-            if (context.GetEndpoint()?.Metadata.GetMetadata<IEndPointBlankCheckMetadata>() is { } required
+            if (context.GetEndpoint() is { } endpoint
+                && endpoint.Metadata.GetMetadata<IEndPointBlankCheckMetadata>() is { } required
+                && !IsCorsPreflight(context, endpoint)
                 && await EndPointBlankGate.CheckAsync(context, required.Check).ConfigureAwait(false) is { } refusal)
             {
                 await EndPointBlankGate.WriteRefusalAsync(context, refusal).ConfigureAwait(false);
@@ -121,6 +124,17 @@ public sealed class ReportInteractionMiddleware
             await FinishAsync(context, state, capture, originalBody, status, aborted).ConfigureAwait(false);
         }
     }
+
+    /// <summary>
+    /// A CORS preflight matched to an endpoint with CORS metadata. It carries no credentials, so checking it would
+    /// refuse it; it never runs the endpoint either: the CORS middleware answers it, and without one ASP.NET Core's
+    /// endpoint middleware refuses to run an endpoint with CORS metadata.
+    /// </summary>
+    internal static bool IsCorsPreflight(HttpContext context, Endpoint endpoint) =>
+        HttpMethods.IsOptions(context.Request.Method)
+        && context.Request.Headers.ContainsKey("Origin")
+        && context.Request.Headers.ContainsKey("Access-Control-Request-Method")
+        && endpoint.Metadata.GetMetadata<ICorsMetadata>() is not null;
 
     /// <summary>Whether <paramref name="exception"/> is the request being aborted by the client rather than a failure.</summary>
     internal static bool IsClientAbort(HttpContext context, Exception exception) =>

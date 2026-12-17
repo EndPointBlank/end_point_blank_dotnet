@@ -5,8 +5,9 @@ namespace EndPointBlank.AspNetCore;
 
 /// <summary>
 /// Requires an EndPointBlank grant covering this endpoint for the caller. Works on MVC controllers and
-/// actions (as an authorization filter) and as minimal API metadata (enforced by <c>UseEndPointBlank()</c>,
-/// or use <c>RequireEndPointBlankAuthorization()</c>). Successful results are cached for <c>CacheTtl</c>
+/// actions (as an authorization filter) and as minimal API metadata (enforced by <c>UseEndPointBlank()</c>
+/// only: the application refuses to start if that middleware is missing or runs before routing; prefer
+/// <c>RequireEndPointBlankAuthorization()</c>, which needs no middleware). Successful results are cached for <c>CacheTtl</c>
 /// seconds; the caller and any deprecation are recorded on the request.
 /// </summary>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, Inherited = true, AllowMultiple = false)]

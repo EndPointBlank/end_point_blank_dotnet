@@ -238,8 +238,14 @@ Route authorization is enforced with these, in order of preference:
 - `RequireEndPointBlankAuthorization()` / `RequireEndPointBlankAuthentication()` on a minimal API
   endpoint or group. They add an endpoint filter, which also works without the middleware.
 - `[EndPointBlankAuthorized]` / `[EndPointBlankAuthenticated]` on an MVC controller or action.
-  These are authorization filters. As endpoint metadata they are also enforced by
-  `UseEndPointBlank()`.
+  These are authorization filters. On a minimal API endpoint they are only metadata, enforced
+  by `UseEndPointBlank()` alone. So that such an endpoint is never served unprotected, the
+  application refuses to start when `UseEndPointBlank()` is missing or comes before an explicit
+  `UseRouting()`.
+
+CORS preflight requests (`OPTIONS` with `Origin` and `Access-Control-Request-Method`) to an
+endpoint with CORS metadata are never checked: they carry no credentials, and ASP.NET Core never
+runs the endpoint for them. So `UseEndPointBlank()` may come before or after `UseCors()`.
 
 ```csharp
 app.MapGet("/students/{id:int}", (int id) => ...).RequireEndPointBlankAuthorization();
