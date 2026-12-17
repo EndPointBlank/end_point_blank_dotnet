@@ -57,7 +57,8 @@ public sealed class StubServer : HttpMessageHandler
         var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var h in request.Headers)
         {
-            headers[h.Key] = string.Join(", ", h.Value);
+            // Product tokens (User-Agent) go on the wire space-separated; other lists comma-separated.
+            headers[h.Key] = string.Join(h.Key == "User-Agent" ? " " : ", ", h.Value);
         }
 
         string? body = null;
