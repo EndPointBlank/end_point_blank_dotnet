@@ -342,6 +342,13 @@ Integration settings are the second argument of `AddEndPointBlank`:
 | `MaxResponseBodyBytes` | 64 KiB | The longest response body that is reported; a longer one is reported as `null`, never cut before masking. |
 | `RegisterEndpointsOnStartup` | `true` | Register the route table once the application has started. |
 
+Masking and pruning work on the whole captured body, so a body is never pruned or cut before a
+rule sees it. The cost is that, with masking rules set, every request body up to
+`MaxRequestBodyBytes` is buffered and parsed (once by masking and again by pruning), and so is
+every captured response body up to `MaxResponseBodyBytes`. With `LogMode.Direct` this happens on
+the request path. Expect CPU and memory per request roughly proportional to the body size, up to
+those limits: lower them if your API takes large bodies and you do not need them reported.
+
 You can also call the writers directly, e.g. from a background job:
 
 ```csharp
