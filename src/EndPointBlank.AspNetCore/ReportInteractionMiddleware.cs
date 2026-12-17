@@ -105,6 +105,13 @@ public sealed class ReportInteractionMiddleware
         {
             if (capture is not null)
             {
+                if (status != 500)
+                {
+                    // Writes through BodyWriter sit in the pipe over the capturing stream until flushed;
+                    // restoring the original stream first would drop them.
+                    await context.Response.BodyWriter.FlushAsync(context.RequestAborted).ConfigureAwait(false);
+                }
+
                 context.Response.Body = originalBody;
             }
 
