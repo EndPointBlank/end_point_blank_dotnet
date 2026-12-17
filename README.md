@@ -745,10 +745,12 @@ tests/EndPointBlank.Tests/      # xUnit suite
 ### Releasing
 
 Publishing to nuget.org runs from `.github/workflows/publish.yml` when a GitHub Release is
-published. It needs a repo secret `NUGET_API_KEY` (a nuget.org API key with push rights for
-`EndPointBlank*`); until that exists the workflow logs a warning and skips. To release, bump
-`<Version>` in `Directory.Build.props` and the CHANGELOG, merge, then create a release whose tag
-is that version with a `v` prefix (`v0.1.0`). The workflow refuses a tag that doesn't match
+published. It uses nuget.org Trusted Publishing, so no API key is stored: the job trades its GitHub
+OIDC token for a one-hour key just before pushing. It needs a Trusted Publishing policy on nuget.org
+for this repo and `publish.yml`, and a repo secret `NUGET_USER` holding the nuget.org profile name
+that owns the policy; until `NUGET_USER` exists the workflow logs a warning and skips. To release,
+bump `<Version>` in `Directory.Build.props` and the CHANGELOG, merge, then create a release whose
+tag is that version with a `v` prefix (`v0.1.0`). The workflow refuses a tag that doesn't match
 `<Version>`, then builds, tests, packs and pushes both packages with their symbol packages.
 
 ## License

@@ -1,8 +1,15 @@
 name: Publish
 
 # Publishes EndPointBlank and EndPointBlank.AspNetCore to nuget.org when a GitHub Release is published.
-# Requires repo secret NUGET_API_KEY (a nuget.org API key with "Push" scope for both package ids,
-# or a glob such as EndPointBlank*). Skips gracefully (no failure) until that secret is configured.
+# Uses nuget.org Trusted Publishing: no long-lived API key is stored. NuGet/login exchanges the job's
+# GitHub OIDC token for a nuget.org API key that lives one hour, just before the push.
+#
+# One-time setup (skips gracefully, no failure, until NUGET_USER is set):
+#   1. On nuget.org, Account -> Trusted Publishing -> Add policy (owner: your account or org):
+#        Repository Owner: EndPointBlank   Repository: end_point_blank_dotnet
+#        Workflow File: publish.yml        Environment: (leave empty)
+#      A new policy stays active for 7 days until its first successful publish makes it permanent.
+#   2. Repo secret NUGET_USER = the nuget.org profile name (not the email) that owns the policy.
 #
 # Release flow: bump <Version> in Directory.Build.props and the CHANGELOG, merge, then
 #   gh release create v0.1.0 --repo EndPointBlank/end_point_blank_dotnet --target master --title v0.1.0 --generate-notes
@@ -18,6 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write  # lets NuGet/login request the GitHub OIDC token
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: 1
       DOTNET_NOLOGO: 1
@@ -25,10 +33,10 @@ jobs:
       - name: Check credentials
         id: guard
         env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+          NUGET_USER: ${{ secrets.NUGET_USER }}
         run: |
-          if [ -z "$NUGET_API_KEY" ]; then
-            echo "::warning::NUGET_API_KEY not configured — skipping publish. Add it in repo Settings → Secrets to enable."
+          if [ -z "$NUGET_USER" ]; then
+            echo "::warning::NUGET_USER not configured — skipping publish. See the setup notes at the top of this workflow."
             echo "ready=false" >> "$GITHUB_OUTPUT"
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
@@ -57,8 +65,15 @@ jobs:
         if: steps.guard.outputs.ready == 'true'
       - run: dotnet pack --no-build -c Release -o artifacts
         if: steps.guard.outputs.ready == 'true'
+      # Request the short-lived key only now, after build and tests, so its one-hour life covers the push.
+      - name: NuGet login (OIDC -> temporary API key)
+        id: login
+        if: steps.guard.outputs.ready == 'true'
+        uses: NuGet/login@v1
+        with:
+          user: ${{ secrets.NUGET_USER }}
       - name: Publish to nuget.org
         if: steps.guard.outputs.ready == 'true'
         env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
         run: dotnet nuget push "artifacts/*.nupkg" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
