@@ -1,9 +1,12 @@
+using System.Buffers;
 using System.Text;
 using System.Text.Json.Nodes;
 using EndPointBlank.AspNetCore;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Options;
 
 namespace EndPointBlank.Tests.AspNetCore;
 
@@ -50,5 +53,123 @@ public class MiddlewareRobustnessTests
         await TestApp.WaitForAsync(() => intake.To("/api/application_responses").Count == 1, "the response row");
         Assert.Single(Rows(intake, "/api/application_requests"));
         Assert.Empty(intake.To("/api/application_errors"));
+    }
+
+    private static async Task<(StubServer Intake, Exception? Thrown, HttpContext Context)> InvokeAsync(
+        Func<HttpContext, CancellationTokenSource, Task> endpoint,
+        bool captureResponseBody = true)
+    {
+        var intake = new StubServer();
+        var runtime = TestRuntime.Create(intake);
+        using var aborted = new CancellationTokenSource();
+        var middleware = new ReportInteractionMiddleware(
+            c => endpoint(c, aborted),
+            runtime,
+            Options.Create(new EndPointBlankAspNetCoreOptions { CaptureResponseBody = captureResponseBody, RegisterEndpointsOnStartup = false }));
+        var context = new DefaultHttpContext { RequestAborted = aborted.Token };
+        context.Request.Method = "GET";
+        context.Request.Path = "/thing";
+        var original = new MemoryStream();
+        context.Response.Body = original;
+
+        Exception? thrown = null;
+        try
+        {
+            await middleware.InvokeAsync(context);
+        }
+        catch (Exception ex)
+        {
+            thrown = ex;
+        }
+
+        Assert.Same(original, context.Response.Body);
+        return (intake, thrown, context);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_client_disconnect_is_not_reported_as_an_application_error(bool capture)
+    {
+        var (intake, thrown, _) = await InvokeAsync(
+            (c, aborted) =>
+            {
+                aborted.Cancel();
+                c.RequestAborted.ThrowIfCancellationRequested();
+                return Task.CompletedTask;
+            },
+            capture);
+
+        Assert.IsAssignableFrom<OperationCanceledException>(thrown);
+        Assert.Empty(intake.To("/api/application_errors"));
+        var row = Assert.Single(Rows(intake, "/api/application_responses"));
+        Assert.NotEqual(500, row["status"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task A_cancellation_without_a_client_abort_is_still_an_application_error()
+    {
+        var (intake, thrown, _) = await InvokeAsync((_, _) => throw new TaskCanceledException("downstream timeout"));
+
+        Assert.IsType<TaskCanceledException>(thrown);
+        Assert.Single(intake.To("/api/application_errors"));
+        Assert.Equal(500, Assert.Single(Rows(intake, "/api/application_responses"))["status"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task The_response_row_is_written_when_the_client_aborts_before_the_body_is_flushed()
+    {
+        var (intake, thrown, _) = await InvokeAsync(async (c, aborted) =>
+        {
+            c.Response.ContentType = "text/plain";
+            c.Response.BodyWriter.Write(Encoding.UTF8.GetBytes("unflushed"));
+            aborted.Cancel();
+            await Task.CompletedTask;
+        });
+
+        Assert.Null(thrown);
+        var row = Assert.Single(Rows(intake, "/api/application_responses"));
+        Assert.Equal(200, row["status"]!.GetValue<int>());
+        Assert.Equal("unflushed", row["body"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task An_exception_with_no_exception_handler_is_reported_and_rethrown_unchanged()
+    {
+        var boom = new InvalidOperationException("boom");
+        var (intake, thrown, _) = await InvokeAsync((c, _) =>
+        {
+            c.Response.BodyWriter.Write(Encoding.UTF8.GetBytes("partial"));
+            throw boom;
+        });
+
+        Assert.Same(boom, thrown);
+        Assert.Equal("boom", Assert.Single(Rows(intake, "/api/application_errors"))["message"]!.GetValue<string>());
+        Assert.Equal(500, Assert.Single(Rows(intake, "/api/application_responses"))["status"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task An_exception_with_no_exception_handler_reaches_the_server_and_both_rows_are_written()
+    {
+        var intake = new StubServer();
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Services.AddSingleton(TestRuntime.Create(intake));
+        builder.Services.AddEndPointBlank(o => { }, o =>
+        {
+            o.RegisterEndpointsOnStartup = false;
+            o.CaptureResponseBody = true;
+        });
+        await using var app = builder.Build();
+        app.UseEndPointBlank();
+        app.MapGet("/boom", string () => throw new InvalidOperationException("no handler"));
+        await app.StartAsync();
+
+        var client = app.GetTestClient();
+        var ex = await Record.ExceptionAsync(() => client.GetAsync("/boom"));
+
+        Assert.IsType<InvalidOperationException>(ex);
+        Assert.Single(Rows(intake, "/api/application_errors"));
+        Assert.Equal(500, Assert.Single(Rows(intake, "/api/application_responses"))["status"]!.GetValue<int>());
     }
 }

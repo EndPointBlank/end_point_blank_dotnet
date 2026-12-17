@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 namespace EndPointBlank.AspNetCore;
@@ -11,7 +13,8 @@ namespace EndPointBlank.AspNetCore;
 /// </summary>
 /// <remarks>
 /// An <see cref="UnauthorizedException"/> is expected traffic: it is never reported as an error, and its
-/// status is what the response row records.
+/// status is what the response row records. Nor is a client disconnect (an <see cref="OperationCanceledException"/>
+/// or <see cref="IOException"/> once <see cref="HttpContext.RequestAborted"/> has fired) reported as an error.
 /// </remarks>
 public sealed class ReportInteractionMiddleware
 {
@@ -20,16 +23,23 @@ public sealed class ReportInteractionMiddleware
     private readonly RequestDelegate _next;
     private readonly EndPointBlankRuntime _runtime;
     private readonly EndPointBlankAspNetCoreOptions _options;
+    private readonly ILogger _logger;
 
     /// <summary>Creates the middleware.</summary>
     /// <param name="next">The rest of the pipeline.</param>
     /// <param name="runtime">The runtime.</param>
     /// <param name="options">The integration's settings.</param>
-    public ReportInteractionMiddleware(RequestDelegate next, EndPointBlankRuntime runtime, IOptions<EndPointBlankAspNetCoreOptions> options)
+    /// <param name="logger">Where the middleware logs its own failures; nothing by default.</param>
+    public ReportInteractionMiddleware(
+        RequestDelegate next,
+        EndPointBlankRuntime runtime,
+        IOptions<EndPointBlankAspNetCoreOptions> options,
+        ILogger<ReportInteractionMiddleware>? logger = null)
     {
         _next = next;
         _runtime = runtime;
         _options = options.Value;
+        _logger = (ILogger?)logger ?? NullLogger.Instance;
     }
 
     /// <summary>Handles one request.</summary>
@@ -72,6 +82,7 @@ public sealed class ReportInteractionMiddleware
         }
 
         int? status = null;
+        var aborted = false;
         try
         {
             if (context.GetEndpoint()?.Metadata.GetMetadata<IEndPointBlankCheckMetadata>() is { } required
@@ -93,6 +104,12 @@ public sealed class ReportInteractionMiddleware
                 await EndPointBlankGate.WriteRefusalAsync(context, refusal).ConfigureAwait(false);
             }
         }
+        catch (Exception ex) when (IsClientAbort(context, ex))
+        {
+            // The client went away: not an application error, and not a 500 the application produced.
+            aborted = true;
+            throw;
+        }
         catch (Exception ex)
         {
             status = 500;
@@ -101,16 +118,42 @@ public sealed class ReportInteractionMiddleware
         }
         finally
         {
+            await FinishAsync(context, state, capture, originalBody, status, aborted).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Whether <paramref name="exception"/> is the request being aborted by the client rather than a failure.</summary>
+    internal static bool IsClientAbort(HttpContext context, Exception exception) =>
+        exception is OperationCanceledException or IOException && context.RequestAborted.IsCancellationRequested;
+
+    /// <summary>
+    /// Restores the response stream and writes the response row. Runs in the request's <c>finally</c>, so it
+    /// never throws: an exception here would replace the one in flight and drop the row.
+    /// </summary>
+    private async Task FinishAsync(HttpContext context, RequestState state, CapturingStream? capture, Stream originalBody, int? status, bool aborted)
+    {
+        try
+        {
             if (capture is not null)
             {
-                if (status != 500)
+                try
                 {
-                    // Writes through BodyWriter sit in the pipe over the capturing stream until flushed;
-                    // restoring the original stream first would drop them.
-                    await context.Response.BodyWriter.FlushAsync(context.RequestAborted).ConfigureAwait(false);
+                    if (status != 500 && !aborted)
+                    {
+                        // Writes through BodyWriter sit in the pipe over the capturing stream until flushed;
+                        // restoring the original stream first would drop them. Not cancellable: the row and
+                        // the stream restore below must happen whatever the client does.
+                        await context.Response.BodyWriter.FlushAsync(CancellationToken.None).ConfigureAwait(false);
+                    }
                 }
-
-                context.Response.Body = originalBody;
+                catch (Exception ex)
+                {
+                    _logger.LogDebug(ex, "Flushing the captured response body failed");
+                }
+                finally
+                {
+                    context.Response.Body = originalBody;
+                }
             }
 
             state.RoutePattern ??= context.RoutePattern();
@@ -123,12 +166,16 @@ public sealed class ReportInteractionMiddleware
             var headers = context.Response.Headers.Select(h => new KeyValuePair<string, string>(h.Key, h.Value.ToString())).ToList();
             await _runtime.Responses.WriteAsync(status, headers, ReportableBody(context.Response, capture), cancellationToken: CancellationToken.None).ConfigureAwait(false);
         }
+        catch (Exception ex)
+        {
+            _logger.LogError("Reporting the response to EndPointBlank failed unexpectedly ({Type})", ex.GetType().Name);
+        }
     }
 
     /// <summary>Reports <paramref name="exception"/> unless this request already reported that same exception.</summary>
     internal static async Task ReportOnceAsync(HttpContext context, EndPointBlankRuntime runtime, Exception exception)
     {
-        if (exception is UnauthorizedException || ReferenceEquals(context.Items[ReportedKey], exception))
+        if (exception is UnauthorizedException || IsClientAbort(context, exception) || ReferenceEquals(context.Items[ReportedKey], exception))
         {
             return;
         }
