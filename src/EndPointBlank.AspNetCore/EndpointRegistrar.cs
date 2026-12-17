@@ -52,7 +52,8 @@ internal sealed class EndpointRegistrar : IHostedService
     }
 
     /// <summary>
-    /// One descriptor per route pattern and method: HEAD and OPTIONS are skipped, an endpoint without method
+    /// One descriptor per route pattern and method: endpoints that never match a request, HEAD and OPTIONS are
+    /// skipped, an endpoint without method
     /// metadata is GET, and versions merge in declaration order without duplicates.
     /// </summary>
     internal static IReadOnlyList<EndpointDescriptor> Collect(IEnumerable<Endpoint> endpoints)
@@ -61,6 +62,12 @@ internal sealed class EndpointRegistrar : IHostedService
         var versions = new Dictionary<(string Path, string Method), List<string>>();
         foreach (var endpoint in endpoints.OfType<RouteEndpoint>())
         {
+            if (endpoint.Metadata.GetMetadata<ISuppressMatchingMetadata>()?.SuppressMatching == true)
+            {
+                // Never matched to a request: e.g. the link-generation-only endpoint MVC adds per conventional route.
+                continue;
+            }
+
             var path = RouteEndpointPatterns.Pattern(endpoint);
             if (path is null)
             {

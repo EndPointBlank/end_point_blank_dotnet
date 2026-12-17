@@ -51,6 +51,15 @@ internal static class RouteEndpointPatterns
         return RoutePatterns.Normalize(path.ToString());
     }
 
+    /// <summary>
+    /// The concrete value the endpoint requires for <paramref name="name"/>, or <c>null</c>. ASP.NET Core's
+    /// <c>RoutePattern.RequiredValueAny</c> sentinel ("any value") is not a value: rendering it would put
+    /// its type name in the path.
+    /// </summary>
     private static string? Required(RoutePattern pattern, string name) =>
-        pattern.RequiredValues.TryGetValue(name, out var value) && value?.ToString() is { Length: > 0 } text ? text : null;
+        pattern.RequiredValues.TryGetValue(name, out var value)
+        && !ReferenceEquals(value, RoutePattern.RequiredValueAny)
+        && value?.ToString() is { Length: > 0 } text
+            ? text
+            : null;
 }

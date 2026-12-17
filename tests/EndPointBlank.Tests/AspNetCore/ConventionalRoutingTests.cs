@@ -55,6 +55,38 @@ public class ConventionalRoutingTests
     }
 
     [Fact]
+    public async Task The_link_generation_only_route_endpoint_is_not_registered()
+    {
+        var intake = new StubServer();
+        await using var app = await StartAsync(intake);
+
+        var endpoints = app.Services.GetRequiredService<EndpointDataSource>().Endpoints;
+        Assert.Contains(endpoints, e => e.Metadata.GetMetadata<ISuppressMatchingMetadata>()?.SuppressMatching == true);
+        var paths = EndpointRegistrar.Collect(endpoints).Select(e => e.Path).ToList();
+
+        Assert.All(paths, p => Assert.DoesNotContain("RequiredValueAny", p, StringComparison.Ordinal));
+        Assert.All(paths, p => Assert.DoesNotContain("Microsoft.", p, StringComparison.Ordinal));
+        Assert.Equal(new[] { "/ConventionalHome/Index/{id}", "/ConventionalReports/Show/{id}" }, paths.Where(p => p.StartsWith("/Conventional", StringComparison.Ordinal)).OrderBy(p => p, StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void A_required_value_any_sentinel_is_never_rendered_into_a_path()
+    {
+        var pattern = Microsoft.AspNetCore.Routing.Patterns.RoutePatternFactory.Parse(
+            "{controller=Home}/{action=Index}/{id?}",
+            defaults: null,
+            parameterPolicies: null,
+            requiredValues: new Dictionary<string, object?>
+            {
+                ["controller"] = Microsoft.AspNetCore.Routing.Patterns.RoutePattern.RequiredValueAny,
+                ["action"] = Microsoft.AspNetCore.Routing.Patterns.RoutePattern.RequiredValueAny,
+            });
+        var endpoint = new RouteEndpoint(_ => Task.CompletedTask, pattern, 0, EndpointMetadataCollection.Empty, "route");
+
+        Assert.Equal("/{controller}/{action}/{id}", RouteEndpointPatterns.Pattern(endpoint));
+    }
+
+    [Fact]
     public void Attribute_and_minimal_api_templates_are_rendered_unchanged()
     {
         var endpoint = new RouteEndpoint(
