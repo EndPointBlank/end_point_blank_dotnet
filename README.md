@@ -343,6 +343,9 @@ exception caught before it reaches the middleware is still reported, and never t
 for the same request, that re-execution is not reported as a second request: the request and
 response rows are written once, for the original path, and anything the error page logs carries
 the original request's `uuid`. The re-executed endpoint's own EndPointBlank check still runs.
+The response row is written when the original endpoint finishes, before the error page runs, so
+it records the original endpoint's outcome (`500` for the exception, `404` for the status code),
+not the status the error page or its check then sends to the client.
 
 Integration settings are the second argument of `AddEndPointBlank`:
 
