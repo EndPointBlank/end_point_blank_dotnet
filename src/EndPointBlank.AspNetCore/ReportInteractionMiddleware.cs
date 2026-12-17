@@ -169,6 +169,12 @@ public sealed class ReportInteractionMiddleware
 
         if (IsCorsPreflight(context, endpoint))
         {
+            if (endpoint.Metadata.GetMetadata<EndPointBlankDelegateEnforced>() is not null)
+            {
+                // Routing already selected the endpoint that checks before its handler runs.
+                return false;
+            }
+
             // The CORS middleware (wherever it sits) answers a preflight it has a policy for without
             // running the endpoint. Anything else falls through to the endpoint, so the endpoint is
             // swapped for one that checks first: the protected handler never runs unchecked.
@@ -237,7 +243,7 @@ public sealed class ReportInteractionMiddleware
     /// pattern, whose handler runs the EndPointBlank check first and writes the refusal instead of running
     /// the original handler when the check fails.
     /// </summary>
-    internal static Endpoint CheckedEndpoint(Endpoint endpoint, EndPointBlankCheck check)
+    internal static Endpoint CheckedEndpoint(Endpoint endpoint, EndPointBlankCheck check, params object[] extraMetadata)
     {
         var inner = endpoint.RequestDelegate;
         RequestDelegate guarded = async context =>
@@ -254,9 +260,10 @@ public sealed class ReportInteractionMiddleware
             }
         };
 
+        var metadata = extraMetadata.Length == 0 ? endpoint.Metadata : new EndpointMetadataCollection(endpoint.Metadata.Concat(extraMetadata));
         return endpoint is RouteEndpoint route
-            ? new RouteEndpoint(guarded, route.RoutePattern, route.Order, route.Metadata, route.DisplayName)
-            : new Endpoint(guarded, endpoint.Metadata, endpoint.DisplayName);
+            ? new RouteEndpoint(guarded, route.RoutePattern, route.Order, metadata, route.DisplayName)
+            : new Endpoint(guarded, metadata, endpoint.DisplayName);
     }
 
     /// <summary>Puts a partly captured request body back at its start, when the buffered stream allows it.</summary>

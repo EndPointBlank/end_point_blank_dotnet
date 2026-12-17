@@ -241,10 +241,13 @@ Route authorization is enforced with these, in order of preference:
   `UseEndPointBlank()` the check still runs, but the caller is not recorded on the request and no
   `Deprecation`/`Sunset` headers are added: those two need the middleware.
 - `[EndPointBlankAuthorized]` / `[EndPointBlankAuthenticated]` on an MVC controller or action.
-  These are authorization filters. On a minimal API endpoint they are only metadata, enforced
-  by `UseEndPointBlank()` alone. So that such an endpoint is never served unprotected, the
-  application refuses to start when `UseEndPointBlank()` is missing, comes before an explicit
-  `UseRouting()`, or is added only inside a `Map()`/`UseWhen()`/`MapWhen()` branch.
+  These are authorization filters. On a minimal API endpoint they are metadata: whenever routing
+  selects such an endpoint, it is replaced with one that runs the check before the handler, so
+  the check does not depend on where `UseEndPointBlank()` sits. A re-execution by
+  `UseExceptionHandler("/path")` or `UseStatusCodePagesWithReExecute` placed after
+  `UseEndPointBlank()`, which never passes through the middleware, is still checked. The
+  application also refuses to start when `UseEndPointBlank()` is missing, comes before an
+  explicit `UseRouting()`, or is added only inside a `Map()`/`UseWhen()`/`MapWhen()` branch.
 
 CORS preflight requests (`OPTIONS` with `Origin` and `Access-Control-Request-Method`) to an
 endpoint with CORS metadata are not checked up front, because they carry no credentials and

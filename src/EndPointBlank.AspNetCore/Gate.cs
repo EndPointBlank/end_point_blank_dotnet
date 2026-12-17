@@ -30,7 +30,8 @@ public static class EndPointBlankGate
     private const string DoneKey = "EndPointBlank.Gate.Done";
 
     /// <summary>
-    /// Checks <paramref name="context"/> once per request. Answers <c>null</c> when it may proceed, or the
+    /// Checks <paramref name="context"/> once per request and route pattern (a re-executed request matched to
+    /// another endpoint is checked for that endpoint: the first endpoint's answer does not cover it). Answers <c>null</c> when it may proceed, or the
     /// refusal: intake's status (401, 403, ...) or 503 when intake could not be asked.
     /// </summary>
     /// <param name="context">The request.</param>
@@ -39,16 +40,16 @@ public static class EndPointBlankGate
     public static async Task<UnauthorizedException?> CheckAsync(HttpContext context, EndPointBlankCheck check)
     {
         ArgumentNullException.ThrowIfNull(context);
-        var key = DoneKey + "." + check;
+        var runtime = context.RequestServices.GetRequiredService<EndPointBlankRuntime>();
+        var state = RequestStore.Current;
+        var request = state?.Request ?? context.ToInboundRequest();
+        var path = context.RoutePattern() ?? request.Path;
+        var key = DoneKey + "." + check + "." + path;
         if (context.Items.TryGetValue(key, out var done) && done is UnauthorizedException or true)
         {
             return done as UnauthorizedException;
         }
 
-        var runtime = context.RequestServices.GetRequiredService<EndPointBlankRuntime>();
-        var state = RequestStore.Current;
-        var request = state?.Request ?? context.ToInboundRequest();
-        var path = context.RoutePattern() ?? request.Path;
         if (state is not null)
         {
             state.RoutePattern ??= context.RoutePattern();
@@ -72,9 +73,9 @@ public static class EndPointBlankGate
     /// <summary>Forgets this request's earlier check answers, so a re-executed endpoint is checked for itself.</summary>
     internal static void Forget(HttpContext context)
     {
-        foreach (var check in Enum.GetValues<EndPointBlankCheck>())
+        foreach (var key in context.Items.Keys.OfType<string>().Where(k => k.StartsWith(DoneKey + ".", StringComparison.Ordinal)).ToList())
         {
-            context.Items.Remove(DoneKey + "." + check);
+            context.Items.Remove(key);
         }
     }
 

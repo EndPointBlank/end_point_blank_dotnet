@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
@@ -49,6 +50,7 @@ public static class EndPointBlankServiceCollectionExtensions
 
         services.TryAddSingleton<EndPointBlankPipeline>();
         services.TryAddEnumerable(ServiceDescriptor.Transient<IStartupFilter, PipelineValidationStartupFilter>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<MatcherPolicy, CheckedEndpointMatcherPolicy>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IExceptionHandler, EndPointBlankExceptionHandler>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, EndpointRegistrar>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, ReportFlushService>());
