@@ -48,8 +48,9 @@ public sealed class ReportInteractionMiddleware
                     context.Request.ContentType,
                     _options.ReportedBodyLimit);
             }
-            catch (Exception ex) when (ex is IOException or InvalidOperationException or BadHttpRequestException)
+            catch (Exception)
             {
+                // Request reporting must never fail the request: a body that cannot be captured is not reported.
                 body = null;
             }
         }
