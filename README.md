@@ -323,7 +323,10 @@ date) headers to the response. It never overwrites a header the application set 
 - sends the request payload before the endpoint runs. The body is buffered (up to 1 MiB; a longer
   body is not reported at all, since a cut-off document cannot be masked). Masking runs on the
   whole body first; only the masked body is then pruned by content type when over 10,000 bytes;
-- sends the response payload after the endpoint runs, in a `finally`, so it fires even on error;
+- sends the response payload after the endpoint runs, in a `finally`, so it fires even on error
+  or when the client disconnects (also during the upload). When the client went away before the
+  response was sent, the row records status `499` ("Client Closed Request", .NET-only: WSGI has no
+  abort signal) instead of the status the application set, and no error is reported;
 - sends unhandled exceptions as application errors, then rethrows them. An
   `UnauthorizedException` is rendered as a refusal and never reported, since unauthorized access
   is expected traffic.

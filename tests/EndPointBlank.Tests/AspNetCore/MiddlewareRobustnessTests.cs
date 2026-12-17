@@ -107,6 +107,90 @@ public class MiddlewareRobustnessTests
     }
 
     [Fact]
+    public async Task A_client_disconnect_mid_handler_is_recorded_as_499_not_200()
+    {
+        var (intake, thrown, _) = await InvokeAsync(async (c, aborted) =>
+        {
+            aborted.Cancel();
+            await Task.Delay(TimeSpan.FromSeconds(5), c.RequestAborted);
+        });
+
+        Assert.IsAssignableFrom<OperationCanceledException>(thrown);
+        Assert.Empty(intake.To("/api/application_errors"));
+        Assert.Single(Rows(intake, "/api/application_requests"));
+        Assert.Equal(499, Assert.Single(Rows(intake, "/api/application_responses"))["status"]!.GetValue<int>());
+    }
+
+    /// <summary>A request body that reports a client reset part-way through, as Kestrel does.</summary>
+    private sealed class ResetBody : Stream
+    {
+        private readonly CancellationTokenSource _aborted;
+
+        public ResetBody(CancellationTokenSource aborted)
+        {
+            _aborted = aborted;
+        }
+
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        public override int Read(byte[] buffer, int offset, int count) => Reset();
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => ValueTask.FromResult(Reset());
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) => Task.FromResult(Reset());
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        private int Reset()
+        {
+            _aborted.Cancel();
+            throw new IOException("The client reset the request stream.");
+        }
+    }
+
+    [Fact]
+    public async Task A_client_disconnect_during_the_upload_still_writes_both_rows()
+    {
+        var intake = new StubServer();
+        var runtime = TestRuntime.Create(intake);
+        using var aborted = new CancellationTokenSource();
+        var middleware = new ReportInteractionMiddleware(
+            async c => await new StreamReader(c.Request.Body).ReadToEndAsync(c.RequestAborted),
+            runtime,
+            Options.Create(new EndPointBlankAspNetCoreOptions { RegisterEndpointsOnStartup = false }));
+        var context = new DefaultHttpContext { RequestAborted = aborted.Token };
+        context.Request.Method = "POST";
+        context.Request.Path = "/upload";
+        context.Request.ContentLength = 500_000;
+        context.Request.Body = new ResetBody(aborted);
+
+        var thrown = await Record.ExceptionAsync(() => middleware.InvokeAsync(context));
+
+        Assert.NotNull(thrown);
+        Assert.Empty(intake.To("/api/application_errors"));
+        var request = Assert.Single(Rows(intake, "/api/application_requests"));
+        Assert.Equal("/upload", request["path"]!.GetValue<string>());
+        Assert.Null(request["request"]);
+        Assert.Equal(499, Assert.Single(Rows(intake, "/api/application_responses"))["status"]!.GetValue<int>());
+    }
+
+    [Fact]
     public async Task A_cancellation_without_a_client_abort_is_still_an_application_error()
     {
         var (intake, thrown, _) = await InvokeAsync((_, _) => throw new TaskCanceledException("downstream timeout"));
@@ -129,7 +213,7 @@ public class MiddlewareRobustnessTests
 
         Assert.Null(thrown);
         var row = Assert.Single(Rows(intake, "/api/application_responses"));
-        Assert.Equal(200, row["status"]!.GetValue<int>());
+        Assert.Equal(ReportInteractionMiddleware.ClientClosedRequest, row["status"]!.GetValue<int>());
         Assert.Equal("unflushed", row["body"]!.GetValue<string>());
     }
 

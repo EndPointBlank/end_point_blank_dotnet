@@ -22,6 +22,12 @@ public sealed class ReportInteractionMiddleware
 {
     internal const string ReportedKey = "EndPointBlank.ReportedException";
 
+    /// <summary>
+    /// The status a response row records when the client went away before the response was sent ("Client Closed
+    /// Request", as nginx and Kestrel's own logs name it): the status the application set never reached anyone.
+    /// </summary>
+    public const int ClientClosedRequest = 499;
+
     private readonly RequestDelegate _next;
     private readonly EndPointBlankRuntime _runtime;
     private readonly EndPointBlankAspNetCoreOptions _options;
@@ -73,7 +79,9 @@ public sealed class ReportInteractionMiddleware
             return Task.CompletedTask;
         });
 
-        await _runtime.Requests.WriteAsync(context.RequestAborted).ConfigureAwait(false);
+        // Not cancelled by a client abort: an upload the client gives up on is still recorded, with its response
+        // row below (a cancelled send would escape before the finally that writes it).
+        await _runtime.Requests.WriteAsync(CancellationToken.None).ConfigureAwait(false);
 
         CapturingStream? capture = null;
         var originalBody = context.Response.Body;
@@ -186,6 +194,8 @@ public sealed class ReportInteractionMiddleware
     {
         try
         {
+            // Gone before the response started: whatever status the application set, nobody received it.
+            var undelivered = aborted || (context.RequestAborted.IsCancellationRequested && !context.Response.HasStarted);
             if (capture is not null)
             {
                 try
@@ -214,7 +224,7 @@ public sealed class ReportInteractionMiddleware
                 ApplyDeprecationHeaders(context, state);
             }
 
-            status ??= context.Response.StatusCode;
+            status ??= undelivered ? ClientClosedRequest : context.Response.StatusCode;
             var headers = context.Response.Headers.Select(h => new KeyValuePair<string, string>(h.Key, h.Value.ToString())).ToList();
             await _runtime.Responses.WriteAsync(status, headers, ReportableBody(context.Response, capture), cancellationToken: CancellationToken.None).ConfigureAwait(false);
         }
