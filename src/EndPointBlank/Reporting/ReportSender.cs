@@ -49,11 +49,23 @@ internal sealed class ReportSender : IAsyncDisposable, IDisposable
 
         if (_options().LogMode == LogMode.Delayed)
         {
-            Queue(stream)?.Enqueue(payload);
+            Enqueue(stream, payload);
             return Task.CompletedTask;
         }
 
         return SendNowAsync(stream, new[] { payload }, cancellationToken);
+    }
+
+    /// <summary>Queues <paramref name="payload"/> for the background workers whatever the <see cref="LogMode"/>.</summary>
+    public void Enqueue(ReportStream stream, JsonObject payload)
+    {
+        if (Volatile.Read(ref _disposed))
+        {
+            _logger.LogDebug("Report dropped: the EndPointBlank runtime is disposed");
+            return;
+        }
+
+        Queue(stream)?.Enqueue(payload);
     }
 
     /// <summary>Waits until every queued payload has been sent (or <paramref name="cancellationToken"/> fires).</summary>

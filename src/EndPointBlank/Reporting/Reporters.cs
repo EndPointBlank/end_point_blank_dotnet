@@ -321,6 +321,23 @@ public sealed class LogReporter : ReporterBase
     public Task WriteAsync(string message, string level, IReadOnlyDictionary<string, object?>? data = null, CancellationToken cancellationToken = default) =>
         SafeSendAsync("LogWriter write", ReportStream.Logs, () => Build(message, level, data), cancellationToken);
 
+    /// <summary>
+    /// Builds the entry now (so it is stamped with the current request) and queues it for the bounded background
+    /// workers, whatever the <see cref="LogMode"/>: at most <see cref="EndPointBlankOptions.WorkerCount"/> sends are
+    /// in flight, and entries beyond the queue's capacity are dropped. Never throws.
+    /// </summary>
+    internal void Enqueue(string message, string level, IReadOnlyDictionary<string, object?>? data)
+    {
+        try
+        {
+            Sender.Enqueue(ReportStream.Logs, Build(message, level, data));
+        }
+        catch (Exception ex)
+        {
+            IntakeHttp.LogUnsent(Logger, "LogWriter write", ex);
+        }
+    }
+
     private JsonObject Build(string message, string level, IReadOnlyDictionary<string, object?>? data)
     {
         var options = Options();

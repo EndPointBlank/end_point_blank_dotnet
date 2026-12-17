@@ -357,6 +357,12 @@ It sends entries from `Information` up, except `Microsoft.*` and `System.*` cate
 sent from `Warning` up. The SDK's own `EndPointBlank*` categories are never sent. Each entry is
 stamped with the current request's caller and path.
 
+The provider always sends through the bounded background queue (500 entries, at most
+`WorkerCount` sends in flight), even with `LogMode.Direct`, so a slow log plane cannot pile up
+outbound requests; entries beyond the queue are dropped. Log entries are never masked: the
+message and, when an exception is logged, its type and message (`data.exception`) are sent as
+they are.
+
 Reports are sent as they are written (`LogMode.Direct`, the default), or queued for
 `WorkerCount` background workers per stream (`LogMode.Delayed`). The workers send batches of up
 to four, and drop records once 500 are waiting. Call `runtime.FlushAsync()` to wait for the

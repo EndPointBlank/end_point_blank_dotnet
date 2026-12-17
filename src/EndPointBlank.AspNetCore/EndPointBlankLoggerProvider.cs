@@ -10,10 +10,22 @@ namespace EndPointBlank.AspNetCore;
 /// stamped with the current request's caller and path. Add it with <c>logging.AddEndPointBlank()</c>.
 /// </summary>
 /// <remarks>
+/// <para>
 /// Entries in <c>Microsoft.*</c> and <c>System.*</c> categories are sent from <see cref="LogLevel.Warning"/>
 /// up, all others from <see cref="LogLevel.Information"/> up; the SDK's own <c>EndPointBlank*</c> categories are
 /// never sent. Levels map as Trace/Debug/Information to <c>info</c>, Warning to <c>warn</c>, Error to
 /// <c>error</c> and Critical to <c>fatal</c>. Sending never blocks or throws into the caller.
+/// </para>
+/// <para>
+/// Entries always go through the runtime's bounded background queue (500 entries, at most
+/// <see cref="EndPointBlankOptions.WorkerCount"/> sends in flight), even in <see cref="LogMode.Direct"/>; entries
+/// beyond the queue's capacity are dropped.
+/// </para>
+/// <para>
+/// Like every log entry, these are <b>not masked</b>: the message and, for an entry with an exception, the
+/// exception's type and message (<c>data.exception</c>) are sent as they are. Keep secrets out of log messages and
+/// exception messages, or do not add this provider.
+/// </para>
 /// </remarks>
 public sealed class EndPointBlankLoggerProvider : ILoggerProvider
 {
@@ -80,8 +92,9 @@ public sealed class EndPointBlankLoggerProvider : ILoggerProvider
                 data["exception"] = exception.GetType().FullName + ": " + exception.Message;
             }
 
-            var task = runtime.Logs.WriteAsync(message, name, data, CancellationToken.None);
-            _ = task.ContinueWith(static t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            // Always through the bounded queue, whatever LogMode says: a per-line POST would let outbound
+            // sockets and tasks grow with log volume whenever the log plane is slow.
+            runtime.Logs.Enqueue(message, name, data);
         }
         catch (Exception)
         {

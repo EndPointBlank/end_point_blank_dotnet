@@ -14,21 +14,6 @@ namespace EndPointBlank.Tests;
 /// <summary>Disposing the runtime is bounded, never blocks on the network, and leaves nothing running.</summary>
 public class ShutdownTests
 {
-    /// <summary>An intake that accepts the connection and never answers, until the request is cancelled.</summary>
-    private sealed class HangingServer : HttpMessageHandler
-    {
-        private int _calls;
-
-        public int Calls => Volatile.Read(ref _calls);
-
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            Interlocked.Increment(ref _calls);
-            await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
-            throw new InvalidOperationException("unreachable");
-        }
-    }
-
     private static EndPointBlankRuntime Delayed(HttpMessageHandler intake, TimeSpan shutdown) =>
         new(TestRuntime.Options(o =>
         {
