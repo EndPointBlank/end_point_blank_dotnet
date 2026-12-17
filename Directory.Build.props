@@ -15,5 +15,27 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageTags>endpointblank;api-versioning;api-deprecation;deprecation;sunset;api-lifecycle;machine-to-machine;m2m-auth;api-audit-log;aspnetcore</PackageTags>
     <RepositoryUrl>https://github.com/EndPointBlank/end_point_blank_dotnet</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReleaseNotes>https://github.com/EndPointBlank/end_point_blank_dotnet/blob/master/CHANGELOG.md</PackageReleaseNotes>
+
+    <!--
+      SourceLink: the .NET 8 SDK ships Microsoft.SourceLink.GitHub and enables it by default, so no package
+      reference is needed. Publish the repository URL and commit in the nuspec, and embed generated sources
+      (such as EndPointBlankSdk.Version.g.cs) in the PDB.
+    -->
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+
+    <!-- Symbols go to a .snupkg beside each .nupkg. -->
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+
+    <!-- Checks the package's shape on every pack; set PackageValidationBaselineVersion after the first release. -->
+    <EnablePackageValidation>true</EnablePackageValidation>
+  </PropertyGroup>
+
+  <!-- Deterministic, path-normalized builds on CI (GitHub Actions sets GITHUB_ACTIONS=true). -->
+  <PropertyGroup Condition="'$(GITHUB_ACTIONS)' == 'true' Or '$(CI)' == 'true'">
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
   </PropertyGroup>
 </Project>
