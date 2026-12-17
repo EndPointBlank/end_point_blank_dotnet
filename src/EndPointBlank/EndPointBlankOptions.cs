@@ -31,6 +31,9 @@ public sealed class EndPointBlankOptions
     /// <summary>The default <see cref="WorkerCount"/>.</summary>
     public const int DefaultWorkerCount = 4;
 
+    /// <summary>The default <see cref="ShutdownTimeout"/>.</summary>
+    public static readonly TimeSpan DefaultShutdownTimeout = TimeSpan.FromSeconds(5);
+
     private const string ApiSuffix = "/api";
     private const string DerivedBaseUrlSuffix = ".in.endpointblank.com";
 
@@ -48,6 +51,7 @@ public sealed class EndPointBlankOptions
     private string? _environment;
     private int _cacheTtl = DefaultCacheTtl;
     private int _workerCount = DefaultWorkerCount;
+    private TimeSpan _shutdownTimeout = DefaultShutdownTimeout;
     private int? _tokenTtl;
     private IReadOnlyList<MaskingRule> _maskingRules = Array.Empty<MaskingRule>();
 
@@ -124,6 +128,21 @@ public sealed class EndPointBlankOptions
         {
             ArgumentOutOfRangeException.ThrowIfLessThan(value, 1);
             _workerCount = value;
+        }
+    }
+
+    /// <summary>
+    /// How long disposing the runtime waits for queued reports (<see cref="EndPointBlank.LogMode.Delayed"/>) to be
+    /// sent before it cancels the sends in flight and drops the rest (default 5 seconds).
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">When assigned a negative value.</exception>
+    public TimeSpan ShutdownTimeout
+    {
+        get => _shutdownTimeout;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(value, TimeSpan.Zero);
+            _shutdownTimeout = value;
         }
     }
 

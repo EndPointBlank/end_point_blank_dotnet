@@ -19,7 +19,7 @@ internal enum ReportStream
 /// <see cref="LogMode.Delayed"/> — from a bounded queue (500 per stream, dropped when full) drained by
 /// <see cref="EndPointBlankOptions.WorkerCount"/> workers in batches of up to four.
 /// </summary>
-internal sealed class ReportSender : IAsyncDisposable
+internal sealed class ReportSender : IAsyncDisposable, IDisposable
 {
     internal const int QueueCapacity = 500;
     internal const int BatchSize = 4;
@@ -29,6 +29,7 @@ internal sealed class ReportSender : IAsyncDisposable
     private readonly ILogger _logger;
     private readonly object _lock = new();
     private readonly Dictionary<ReportStream, DelayedQueue> _queues = new();
+    private bool _disposed;
 
     public ReportSender(Func<EndPointBlankOptions> options, IntakeHttp http, ILogger logger)
     {
@@ -39,9 +40,16 @@ internal sealed class ReportSender : IAsyncDisposable
 
     public Task SendAsync(ReportStream stream, JsonObject payload, CancellationToken cancellationToken = default)
     {
+        if (Volatile.Read(ref _disposed))
+        {
+            // A queue created now would never be stopped, and the connection pool is gone.
+            _logger.LogDebug("Report dropped: the EndPointBlank runtime is disposed");
+            return Task.CompletedTask;
+        }
+
         if (_options().LogMode == LogMode.Delayed)
         {
-            Queue(stream).Enqueue(payload);
+            Queue(stream)?.Enqueue(payload);
             return Task.CompletedTask;
         }
 
@@ -63,18 +71,34 @@ internal sealed class ReportSender : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Sends what is queued for at most <see cref="EndPointBlankOptions.ShutdownTimeout"/>, then cancels the sends
+    /// in flight, drops what is left and stops the workers.
+    /// </summary>
     public async ValueTask DisposeAsync()
     {
-        List<DelayedQueue> queues;
+        var queues = Stop();
+        var timeout = _options().ShutdownTimeout;
+        await Task.WhenAll(queues.Select(q => q.DrainAsync(timeout))).ConfigureAwait(false);
+    }
+
+    /// <summary>Stops every worker at once: sends in flight are cancelled and queued payloads dropped. Does not block.</summary>
+    public void Dispose()
+    {
+        foreach (var queue in Stop())
+        {
+            queue.Abort();
+        }
+    }
+
+    private List<DelayedQueue> Stop()
+    {
         lock (_lock)
         {
-            queues = _queues.Values.ToList();
+            _disposed = true;
+            var queues = _queues.Values.ToList();
             _queues.Clear();
-        }
-
-        foreach (var queue in queues)
-        {
-            await queue.DisposeAsync().ConfigureAwait(false);
+            return queues;
         }
     }
 
@@ -96,10 +120,15 @@ internal sealed class ReportSender : IAsyncDisposable
         }
     }
 
-    private DelayedQueue Queue(ReportStream stream)
+    private DelayedQueue? Queue(ReportStream stream)
     {
         lock (_lock)
         {
+            if (_disposed)
+            {
+                return null;
+            }
+
             if (!_queues.TryGetValue(stream, out var queue))
             {
                 queue = new DelayedQueue(this, stream, _options().WorkerCount, _logger);
@@ -110,14 +139,16 @@ internal sealed class ReportSender : IAsyncDisposable
         }
     }
 
-    private sealed class DelayedQueue : IAsyncDisposable
+    private sealed class DelayedQueue
     {
         private readonly ReportSender _sender;
         private readonly ReportStream _stream;
         private readonly ILogger _logger;
         private readonly Channel<JsonObject> _channel;
+        private readonly CancellationTokenSource _stopping = new();
         private readonly Task[] _workers;
         private int _pending;
+        private int _dropped;
 
         public DelayedQueue(ReportSender sender, ReportStream stream, int workerCount, ILogger logger)
         {
@@ -151,14 +182,53 @@ internal sealed class ReportSender : IAsyncDisposable
             }
         }
 
-        public async ValueTask DisposeAsync()
+        /// <summary>Lets the workers send what is queued for up to <paramref name="timeout"/>, then aborts.</summary>
+        public async Task DrainAsync(TimeSpan timeout)
         {
             _channel.Writer.TryComplete();
-            await Task.WhenAll(_workers).ConfigureAwait(false);
+            var all = Task.WhenAll(_workers);
+            try
+            {
+                await all.WaitAsync(timeout).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                Abort();
+                await all.ConfigureAwait(false);
+            }
+            finally
+            {
+                LogDropped();
+                _stopping.Dispose();
+            }
+        }
+
+        /// <summary>Cancels the sends in flight; the workers then drop what is queued and exit.</summary>
+        public void Abort()
+        {
+            _channel.Writer.TryComplete();
+            try
+            {
+                _stopping.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // Already drained.
+            }
+        }
+
+        private void LogDropped()
+        {
+            var dropped = Interlocked.Exchange(ref _dropped, 0);
+            if (dropped > 0)
+            {
+                _logger.LogWarning("DelayedWriter shut down with {Count} unsent payloads dropped", dropped);
+            }
         }
 
         private async Task ProcessAsync()
         {
+            var token = _stopping.Token;
             var reader = _channel.Reader;
             while (await reader.WaitToReadAsync().ConfigureAwait(false))
             {
@@ -175,7 +245,17 @@ internal sealed class ReportSender : IAsyncDisposable
 
                 try
                 {
-                    await _sender.SendNowAsync(_stream, batch, CancellationToken.None).ConfigureAwait(false);
+                    if (token.IsCancellationRequested)
+                    {
+                        Interlocked.Add(ref _dropped, batch.Count);
+                        continue;
+                    }
+
+                    await _sender.SendNowAsync(_stream, batch, token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    Interlocked.Add(ref _dropped, batch.Count);
                 }
                 catch (Exception ex)
                 {

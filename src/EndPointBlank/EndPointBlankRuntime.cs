@@ -102,7 +102,11 @@ public sealed class EndPointBlankRuntime : IAsyncDisposable, IDisposable
     /// <returns>A task that completes when the queues are empty.</returns>
     public Task FlushAsync(CancellationToken cancellationToken = default) => _sender.FlushAsync(cancellationToken);
 
-    /// <summary>Sends what is queued, stops the workers and releases the HTTP connection pool.</summary>
+    /// <summary>
+    /// Sends what is queued (<see cref="LogMode.Delayed"/>) for at most
+    /// <see cref="EndPointBlankOptions.ShutdownTimeout"/>, then cancels the sends in flight, drops the rest, stops
+    /// the workers and releases the HTTP connection pool. Reports written afterwards are dropped.
+    /// </summary>
     /// <returns>A task that completes when done.</returns>
     public async ValueTask DisposeAsync()
     {
@@ -110,6 +114,13 @@ public sealed class EndPointBlankRuntime : IAsyncDisposable, IDisposable
         _http.Dispose();
     }
 
-    /// <summary>Synchronous <see cref="DisposeAsync"/>.</summary>
-    public void Dispose() => DisposeAsync().AsTask().GetAwaiter().GetResult();
+    /// <summary>
+    /// Stops at once without blocking: queued reports are dropped and sends in flight cancelled. Call
+    /// <see cref="FlushAsync"/> or <see cref="DisposeAsync"/> first to send what is queued.
+    /// </summary>
+    public void Dispose()
+    {
+        _sender.Dispose();
+        _http.Dispose();
+    }
 }

@@ -51,6 +51,7 @@ public static class EndPointBlankServiceCollectionExtensions
         services.TryAddEnumerable(ServiceDescriptor.Transient<IStartupFilter, PipelineValidationStartupFilter>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IExceptionHandler, EndPointBlankExceptionHandler>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, EndpointRegistrar>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, ReportFlushService>());
         return services;
     }
 
