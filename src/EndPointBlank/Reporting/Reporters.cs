@@ -179,10 +179,17 @@ public sealed class RequestReporter : ReporterBase
         var masked = Mask(payload, "request");
         if (request.ReportedBodyLimit is { } limit
             && masked.TryGetPropertyValue("request", out var reported)
-            && reported is JsonValue text
-            && text.TryGetValue<string>(out var maskedBody))
+            && reported is not null)
         {
-            masked["request"] = BodyTruncator.Truncate(maskedBody, request.Header("Content-Type"), limit);
+            if (reported is JsonValue text && text.TryGetValue<string>(out var maskedBody))
+            {
+                masked["request"] = BodyTruncator.Truncate(maskedBody, request.Header("Content-Type"), limit);
+            }
+            else if (System.Text.Encoding.UTF8.GetByteCount(reported.ToJsonString()) > limit)
+            {
+                // A MaskHook may hand the body back already parsed: it is bounded all the same, and stays JSON.
+                masked["request"] = JsonNode.Parse(FastJsonTruncator.Truncate(reported, limit));
+            }
         }
 
         return masked;

@@ -88,7 +88,7 @@ still takes effect, as long as no explicit value was set for that setting.
 | `CacheTtl` | — | `300` | Seconds a successful authorization result is cached. `0` disables the cache. A negative value throws; see [`CacheTtl`](#cachettl). |
 | `TrustProxyHeaders` | — | `true` | Whether the per-request `scheme`/`host`/`port` report honors `X-Forwarded-Proto`/`-Host`/`-Port`. See [Reported base URL](#reported-base-url). |
 | `MaskingRules` | — | empty | Ordered `MaskingRule` list. See [Data masking](#data-masking). |
-| `MaskHook` | — | `null` | Optional `Func<JsonObject, string, JsonObject>` `(payload, recordType) => payload`, run after rule-based masking. |
+| `MaskHook` | — | `null` | Optional `Func<JsonObject, string, JsonObject>` `(payload, recordType) => payload`, run after rule-based masking. A request body it returns as a string or as parsed JSON is still pruned to `ReportedBodyLimit`. |
 | `DeriveBaseUrlFromClientId` | — | `false` | Derive the intake hostname from a slug-prefixed `ClientId` when no base URL is set. See [Intake hostname from `ClientId`](#intake-hostname-from-clientid). |
 
 A `BaseUrl` or `LogBaseUrl` must be the bare origin. Assigning one that ends in `/api` throws

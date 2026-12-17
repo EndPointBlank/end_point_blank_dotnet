@@ -123,4 +123,62 @@ public class MaskingBeforeTruncationTests
         Assert.True(Encoding.UTF8.GetByteCount(reported) <= 2000);
         JsonNode.Parse(reported);
     }
+
+    [Fact]
+    public async Task A_mask_hook_that_returns_the_body_as_json_is_still_pruned()
+    {
+        var intake = new StubServer();
+        var runtime = TestRuntime.Create(intake, o =>
+        {
+            o.MaskingRules = SsnRule;
+            o.MaskHook = (payload, type) =>
+            {
+                if (type == "request" && payload["request"] is JsonValue text && text.TryGetValue<string>(out var body))
+                {
+                    payload["request"] = JsonNode.Parse(body);
+                }
+
+                return payload;
+            };
+        });
+        var request = new InboundRequest("POST", "/people", new Dictionary<string, string> { ["Content-Type"] = "application/json" })
+        {
+            Body = LargeJson(),
+            ReportedBodyLimit = 2000,
+        };
+
+        using (RequestStore.Begin(request))
+        {
+            await runtime.Requests.WriteAsync();
+        }
+
+        var reported = Assert.Single(Rows(intake, "/api/application_requests"))["request"]!;
+        Assert.Equal(System.Text.Json.JsonValueKind.Object, reported.GetValueKind());
+        var json = reported.ToJsonString();
+        Assert.DoesNotContain(Ssn, json, StringComparison.Ordinal);
+        Assert.True(Encoding.UTF8.GetByteCount(json) <= 2000, $"{Encoding.UTF8.GetByteCount(json)} bytes");
+    }
+
+    [Fact]
+    public async Task A_small_body_a_mask_hook_returns_as_json_is_kept_as_it_is()
+    {
+        var intake = new StubServer();
+        var runtime = TestRuntime.Create(intake, o => o.MaskHook = (payload, _) =>
+        {
+            payload["request"] = new JsonObject { ["ok"] = true };
+            return payload;
+        });
+        var request = new InboundRequest("POST", "/people", new Dictionary<string, string> { ["Content-Type"] = "application/json" })
+        {
+            Body = "{}",
+            ReportedBodyLimit = 2000,
+        };
+
+        using (RequestStore.Begin(request))
+        {
+            await runtime.Requests.WriteAsync();
+        }
+
+        Assert.Equal("{\"ok\":true}", Assert.Single(Rows(intake, "/api/application_requests"))["request"]!.ToJsonString());
+    }
 }
