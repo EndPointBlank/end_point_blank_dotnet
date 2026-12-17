@@ -74,6 +74,24 @@ public static class RequestStore
         return new Scope(state, previous);
     }
 
+    /// <summary>
+    /// Continues <paramref name="state"/>'s request (same request, correlation id, caller and deprecation) in a
+    /// new scope, e.g. when ASP.NET Core re-executes the pipeline for the same request after the first scope ended.
+    /// </summary>
+    internal static IDisposable Resume(RequestState state)
+    {
+        var resumed = new RequestState(state.Request, state.Uuid)
+        {
+            RoutePattern = state.RoutePattern,
+            SourceApplicationEnvironmentId = state.SourceApplicationEnvironmentId,
+            SourceOrganizationId = state.SourceOrganizationId,
+            Deprecation = state.Deprecation,
+        };
+        var previous = CurrentState.Value;
+        CurrentState.Value = resumed;
+        return new Scope(resumed, previous);
+    }
+
     /// <summary>Ends the current request, if any.</summary>
     public static void Clear()
     {

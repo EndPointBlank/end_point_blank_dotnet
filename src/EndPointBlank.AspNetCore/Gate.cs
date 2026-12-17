@@ -69,6 +69,15 @@ public static class EndPointBlankGate
         return refusal;
     }
 
+    /// <summary>Forgets this request's earlier check answers, so a re-executed endpoint is checked for itself.</summary>
+    internal static void Forget(HttpContext context)
+    {
+        foreach (var check in Enum.GetValues<EndPointBlankCheck>())
+        {
+            context.Items.Remove(DoneKey + "." + check);
+        }
+    }
+
     /// <summary>Writes a refusal as its status and <c>{"error": "..."}</c>.</summary>
     /// <param name="context">The request.</param>
     /// <param name="refusal">The refusal.</param>

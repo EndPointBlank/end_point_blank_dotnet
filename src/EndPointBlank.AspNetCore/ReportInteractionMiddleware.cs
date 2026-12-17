@@ -22,6 +22,9 @@ public sealed class ReportInteractionMiddleware
 {
     internal const string ReportedKey = "EndPointBlank.ReportedException";
 
+    /// <summary>The <see cref="HttpContext.Items"/> key holding the request's state once this middleware reported it.</summary>
+    internal const string InteractionKey = "EndPointBlank.Interaction";
+
     /// <summary>
     /// The status a response row records when the client went away before the response was sent ("Client Closed
     /// Request", as nginx and Kestrel's own logs name it): the status the application set never reached anyone.
@@ -55,6 +58,14 @@ public sealed class ReportInteractionMiddleware
     /// <returns>A task that completes when the request is done.</returns>
     public async Task InvokeAsync(HttpContext context)
     {
+        if (context.Items.TryGetValue(InteractionKey, out var first) && first is RequestState original)
+        {
+            // The same request run through the pipeline again (UseExceptionHandler("/path"),
+            // UseStatusCodePagesWithReExecute): it was already reported once.
+            await ReexecuteAsync(context, original).ConfigureAwait(false);
+            return;
+        }
+
         string? body = null;
         if (_options.CaptureRequestBody)
         {
@@ -72,6 +83,7 @@ public sealed class ReportInteractionMiddleware
 
         using var scope = RequestStore.Begin(context.ToInboundRequest(body, _options.ReportedBodyLimit));
         var state = RequestStore.Current!;
+        context.Items[InteractionKey] = state;
         state.RoutePattern = context.RoutePattern();
         context.Response.OnStarting(() =>
         {
@@ -95,21 +107,9 @@ public sealed class ReportInteractionMiddleware
         var aborted = false;
         try
         {
-            if (context.GetEndpoint() is { } endpoint
-                && endpoint.Metadata.GetMetadata<IEndPointBlankCheckMetadata>() is { } required)
+            if (await RefusedAsync(context).ConfigureAwait(false))
             {
-                if (IsCorsPreflight(context, endpoint))
-                {
-                    // The CORS middleware (wherever it sits) answers a preflight it has a policy for without
-                    // running the endpoint. Anything else falls through to the endpoint, so the endpoint is
-                    // swapped for one that checks first: the protected handler never runs unchecked.
-                    context.SetEndpoint(CheckedEndpoint(endpoint, required.Check));
-                }
-                else if (await EndPointBlankGate.CheckAsync(context, required.Check).ConfigureAwait(false) is { } refusal)
-                {
-                    await EndPointBlankGate.WriteRefusalAsync(context, refusal).ConfigureAwait(false);
-                    return;
-                }
+                return;
             }
 
             await _next(context).ConfigureAwait(false);
@@ -139,6 +139,70 @@ public sealed class ReportInteractionMiddleware
         finally
         {
             await FinishAsync(context, state, capture, originalBody, status, aborted).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Enforces the matched endpoint's EndPointBlank check. Answers <c>true</c> when the request was refused (and
+    /// the refusal written).
+    /// </summary>
+    private static async Task<bool> RefusedAsync(HttpContext context)
+    {
+        if (context.GetEndpoint() is not { } endpoint
+            || endpoint.Metadata.GetMetadata<IEndPointBlankCheckMetadata>() is not { } required)
+        {
+            return false;
+        }
+
+        if (IsCorsPreflight(context, endpoint))
+        {
+            // The CORS middleware (wherever it sits) answers a preflight it has a policy for without
+            // running the endpoint. Anything else falls through to the endpoint, so the endpoint is
+            // swapped for one that checks first: the protected handler never runs unchecked.
+            context.SetEndpoint(CheckedEndpoint(endpoint, required.Check));
+            return false;
+        }
+
+        if (await EndPointBlankGate.CheckAsync(context, required.Check).ConfigureAwait(false) is { } refusal)
+        {
+            await EndPointBlankGate.WriteRefusalAsync(context, refusal).ConfigureAwait(false);
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// A re-execution of a request this middleware already reported: no second request or response row, the
+    /// same correlation id for anything the re-executed handler logs or throws, and the re-executed endpoint's own
+    /// EndPointBlank check (the first endpoint's answer does not cover it).
+    /// </summary>
+    private async Task ReexecuteAsync(HttpContext context, RequestState original)
+    {
+        using var scope = RequestStore.Resume(original);
+        RequestStore.Current!.RoutePattern = context.RoutePattern() ?? original.RoutePattern;
+        EndPointBlankGate.Forget(context);
+        try
+        {
+            if (await RefusedAsync(context).ConfigureAwait(false))
+            {
+                return;
+            }
+
+            await _next(context).ConfigureAwait(false);
+        }
+        catch (UnauthorizedException refusal)
+        {
+            if (!context.Response.HasStarted)
+            {
+                context.Response.Clear();
+                await EndPointBlankGate.WriteRefusalAsync(context, refusal).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            await ReportOnceAsync(context, _runtime, ex).ConfigureAwait(false);
+            throw;
         }
     }
 

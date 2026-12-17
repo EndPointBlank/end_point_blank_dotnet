@@ -332,7 +332,11 @@ date) headers to the response. It never overwrites a header the application set 
   is expected traffic.
 
 `AddEndPointBlank()` also registers an `IExceptionHandler`. With `app.UseExceptionHandler()`, an
-exception caught before it reaches the middleware is still reported, and never twice.
+exception caught before it reaches the middleware is still reported, and never twice. When
+`UseExceptionHandler("/Home/Error")` (or `UseStatusCodePagesWithReExecute`) runs the pipeline again
+for the same request, that re-execution is not reported as a second request: the request and
+response rows are written once, for the original path, and anything the error page logs carries
+the original request's `uuid`. The re-executed endpoint's own EndPointBlank check still runs.
 
 Integration settings are the second argument of `AddEndPointBlank`:
 
