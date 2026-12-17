@@ -48,7 +48,7 @@ public class TruncationTests
     }
 
     [Fact]
-    public void Json_truncator_cuts_an_oversized_document_with_the_python_marker()
+    public void Json_truncator_bounds_an_oversized_document_and_keeps_it_valid_json()
     {
         var big = new JsonObject();
         for (var i = 0; i < 200; i++)
@@ -57,9 +57,37 @@ public class TruncationTests
         }
 
         var json = FastJsonTruncator.Truncate(big, 2000);
-        // Same cut as Python's _ensure_limit: limit - 20 bytes, then the marker (not valid JSON).
-        Assert.EndsWith("...,\"truncated\":true}", json);
-        Assert.Equal(2000 - 20 + 21, Encoding.UTF8.GetByteCount(json));
+        // Python's _ensure_limit cut the text and appended a marker, which is not JSON and is one byte over.
+        Assert.True(Encoding.UTF8.GetByteCount(json) <= 2000, $"{Encoding.UTF8.GetByteCount(json)} bytes");
+        var parsed = Assert.IsType<JsonObject>(JsonNode.Parse(json));
+        Assert.Equal("key0", parsed.First().Key);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    [InlineData(18)]
+    [InlineData(50)]
+    [InlineData(500)]
+    [InlineData(10_000)]
+    public void Json_truncator_output_is_always_valid_json_within_the_limit(int limit)
+    {
+        var big = new JsonObject();
+        for (var i = 0; i < 50; i++)
+        {
+            big["k" + i] = new JsonObject
+            {
+                ["list"] = new JsonArray(Enumerable.Range(0, 50).Select(n => (JsonNode?)("é" + new string('x', 300) + n)).ToArray()),
+                ["deep"] = new JsonObject { ["a"] = new JsonObject { ["b"] = new JsonObject { ["c"] = "d" } } },
+            };
+        }
+
+        var json = FastJsonTruncator.Truncate(big, limit);
+        Assert.True(Encoding.UTF8.GetByteCount(json) <= limit, $"{Encoding.UTF8.GetByteCount(json)} bytes for limit {limit}");
+        if (json.Length > 0)
+        {
+            JsonNode.Parse(json);
+        }
     }
 
     [Fact]
@@ -79,7 +107,8 @@ public class TruncationTests
 
         var json = "{\"a\":\"" + new string('x', 500) + "\"}";
         var cut = BodyTruncator.Truncate(json, "application/json", 100)!;
-        Assert.EndsWith("\"truncated\":true}", cut);
+        Assert.True(Encoding.UTF8.GetByteCount(cut) <= 100);
+        Assert.StartsWith("x", JsonNode.Parse(cut)!["a"]!.GetValue<string>());
 
         var text = BodyTruncator.Truncate(new string('y', 500), "text/plain", 100)!;
         Assert.True(Encoding.UTF8.GetByteCount(text) <= 100);

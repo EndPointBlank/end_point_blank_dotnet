@@ -1,4 +1,3 @@
-using EndPointBlank.Truncation;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
 
@@ -43,10 +42,8 @@ public sealed class ReportInteractionMiddleware
         {
             try
             {
-                body = BodyTruncator.Truncate(
-                    await HttpContextRequests.ReadBodyAsync(context, _options.MaxRequestBodyBytes, context.RequestAborted).ConfigureAwait(false),
-                    context.Request.ContentType,
-                    _options.ReportedBodyLimit);
+                // The whole body is kept: masking runs on it before ReportedBodyLimit prunes it.
+                body = await HttpContextRequests.ReadBodyAsync(context, _options.MaxRequestBodyBytes, context.RequestAborted).ConfigureAwait(false);
             }
             catch (Exception)
             {
@@ -55,7 +52,7 @@ public sealed class ReportInteractionMiddleware
             }
         }
 
-        using var scope = RequestStore.Begin(context.ToInboundRequest(body));
+        using var scope = RequestStore.Begin(context.ToInboundRequest(body, _options.ReportedBodyLimit));
         var state = RequestStore.Current!;
         state.RoutePattern = context.RoutePattern();
         context.Response.OnStarting(() =>

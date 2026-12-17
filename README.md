@@ -306,8 +306,9 @@ date) headers to the response. It never overwrites a header the application set 
 
 - stores the current request in an async-local `RequestStore`, keyed by `X-Request-Id` if
   present, else a new GUID;
-- sends the request payload before the endpoint runs. The body is buffered (up to 1 MiB), and is
-  truncated by content type when over 10,000 bytes;
+- sends the request payload before the endpoint runs. The body is buffered (up to 1 MiB; a longer
+  body is not reported at all, since a cut-off document cannot be masked). Masking runs on the
+  whole body first; only the masked body is then pruned by content type when over 10,000 bytes;
 - sends the response payload after the endpoint runs, in a `finally`, so it fires even on error;
 - sends unhandled exceptions as application errors, then rethrows them. An
   `UnauthorizedException` is rendered as a refusal and never reported, since unauthorized access
@@ -321,8 +322,8 @@ Integration settings are the second argument of `AddEndPointBlank`:
 | `EndPointBlankAspNetCoreOptions` | Default | Notes |
 |---|---|---|
 | `CaptureRequestBody` | `true` | Report the request body. |
-| `MaxRequestBodyBytes` | 1 MiB | The most of a body that is read. |
-| `ReportedBodyLimit` | `10000` | A body over this many bytes is truncated (JSON and XML structurally, anything else as text). |
+| `MaxRequestBodyBytes` | 1 MiB | The longest body that is reported; a longer one is reported as `null`, never cut. |
+| `ReportedBodyLimit` | `10000` | After masking, a body over this many bytes is pruned (JSON and XML structurally, anything else as text). |
 | `CaptureResponseBody` | `false` | Report the response body (at most 1024 characters are sent). |
 | `MaxResponseBodyBytes` | `4096` | The most of a response body that is copied. |
 | `RegisterEndpointsOnStartup` | `true` | Register the route table once the application has started. |

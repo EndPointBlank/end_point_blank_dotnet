@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using EndPointBlank.Internal;
 using EndPointBlank.Masking;
+using EndPointBlank.Truncation;
 using Microsoft.Extensions.Logging;
 
 namespace EndPointBlank.Reporting;
@@ -105,7 +106,8 @@ public sealed class RequestReporter : ReporterBase
 
     /// <summary>
     /// Builds and sends the record for the request in <see cref="RequestStore"/>: credentials and cookies
-    /// (<see cref="SensitiveHeaders"/>) are dropped, then masking runs. A no-op outside a request.
+    /// (<see cref="SensitiveHeaders"/>) are dropped, then masking runs on the whole body, then the body is
+    /// pruned to <see cref="InboundRequest.ReportedBodyLimit"/> if one is set. A no-op outside a request.
     /// </summary>
     /// <param name="cancellationToken">Cancels a direct send.</param>
     /// <returns>A task that completes when the record was sent or queued.</returns>
@@ -151,7 +153,17 @@ public sealed class RequestReporter : ReporterBase
             payload["port"] = baseUrl.Port;
         }
 
-        return Mask(payload, "request");
+        // Masking sees the whole body; only the masked result is pruned, so no rule is ever bypassed.
+        var masked = Mask(payload, "request");
+        if (request.ReportedBodyLimit is { } limit
+            && masked.TryGetPropertyValue("request", out var reported)
+            && reported is JsonValue text
+            && text.TryGetValue<string>(out var maskedBody))
+        {
+            masked["request"] = BodyTruncator.Truncate(maskedBody, request.Header("Content-Type"), limit);
+        }
+
+        return masked;
     }
 }
 

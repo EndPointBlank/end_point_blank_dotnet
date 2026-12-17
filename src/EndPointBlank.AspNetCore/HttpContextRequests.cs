@@ -15,7 +15,14 @@ public static class HttpContextRequests
     /// <param name="context">The context.</param>
     /// <param name="body">The request body text, if it was read.</param>
     /// <returns>The request view.</returns>
-    public static InboundRequest ToInboundRequest(this HttpContext context, string? body = null)
+    public static InboundRequest ToInboundRequest(this HttpContext context, string? body = null) => ToInboundRequest(context, body, null);
+
+    /// <summary>The <see cref="InboundRequest"/> for <paramref name="context"/>.</summary>
+    /// <param name="context">The context.</param>
+    /// <param name="body">The request body text, if it was read.</param>
+    /// <param name="reportedBodyLimit">See <see cref="InboundRequest.ReportedBodyLimit"/>.</param>
+    /// <returns>The request view.</returns>
+    internal static InboundRequest ToInboundRequest(this HttpContext context, string? body, int? reportedBodyLimit)
     {
         ArgumentNullException.ThrowIfNull(context);
         var request = context.Request;
@@ -33,6 +40,7 @@ public static class HttpContextRequests
             ServerPort = port > 0 ? port : null,
             RemoteAddress = context.Connection.RemoteIpAddress?.ToString(),
             Body = body,
+            ReportedBodyLimit = reportedBodyLimit,
         };
     }
 
@@ -48,9 +56,10 @@ public static class HttpContextRequests
     }
 
     /// <summary>
-    /// Reads the request body for the request record, leaving the stream rewound for the application. At most
-    /// <paramref name="maxBytes"/> bytes are read; the declared <c>Content-Length</c> only sizes the first buffer
-    /// and is never trusted beyond that.
+    /// Reads the request body for the request record, leaving the stream rewound for the application. The
+    /// declared <c>Content-Length</c> only sizes the first buffer and is never trusted beyond that. A body longer
+    /// than <paramref name="maxBytes"/> answers <c>null</c>: a cut-off document cannot be masked reliably, so it
+    /// is not reported at all.
     /// </summary>
     internal static async Task<string?> ReadBodyAsync(HttpContext context, int maxBytes, CancellationToken cancellationToken)
     {
@@ -66,9 +75,10 @@ public static class HttpContextRequests
         var chunk = ArrayPool<byte>.Shared.Rent(ChunkSize);
         try
         {
-            while (copy.Length < maxBytes)
+            // One byte past the limit is enough to know the body is too long to report.
+            while (copy.Length <= maxBytes)
             {
-                var want = (int)Math.Min(chunk.Length, maxBytes - copy.Length);
+                var want = (int)Math.Min(chunk.Length, maxBytes + 1L - copy.Length);
                 var n = await request.Body.ReadAsync(chunk.AsMemory(0, want), cancellationToken).ConfigureAwait(false);
                 if (n == 0)
                 {
@@ -84,6 +94,6 @@ public static class HttpContextRequests
         }
 
         request.Body.Position = 0;
-        return copy.Length == 0 ? null : Encoding.UTF8.GetString(copy.GetBuffer(), 0, (int)copy.Length);
+        return copy.Length == 0 || copy.Length > maxBytes ? null : Encoding.UTF8.GetString(copy.GetBuffer(), 0, (int)copy.Length);
     }
 }

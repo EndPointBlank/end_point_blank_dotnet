@@ -6,12 +6,16 @@ public sealed class EndPointBlankAspNetCoreOptions
     /// <summary>Whether request bodies are read into the request record (default <c>true</c>). The body is buffered and rewound for the application.</summary>
     public bool CaptureRequestBody { get; set; } = true;
 
-    /// <summary>Request bodies longer than this are not read beyond it (default 1 MiB).</summary>
+    /// <summary>
+    /// The longest request body that is reported (default 1 MiB). A longer body is reported as <c>null</c>
+    /// rather than cut off, because a partial document cannot be masked reliably.
+    /// </summary>
     public int MaxRequestBodyBytes { get; set; } = 1024 * 1024;
 
     /// <summary>
     /// A request body longer than this many UTF-8 bytes is pruned before it is reported: JSON with the fast
-    /// JSON truncator, XML with the XML truncator, anything else as a string (default 10 000).
+    /// JSON truncator, XML with the XML truncator, anything else as a string (default 10 000). Pruning always
+    /// runs after masking, on the masked body, so masking rules see the whole body.
     /// </summary>
     public int ReportedBodyLimit { get; set; } = 10_000;
 

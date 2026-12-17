@@ -41,8 +41,18 @@ public sealed class InboundRequest
     /// <summary>The connection's remote address.</summary>
     public string? RemoteAddress { get; init; }
 
-    /// <summary>The request body as text, when it was read; otherwise <c>null</c>.</summary>
+    /// <summary>
+    /// The request body as text, when it was read; otherwise <c>null</c>. Pass the whole body: masking rules
+    /// parse it as JSON, and a cut-off document cannot be masked by path.
+    /// </summary>
     public string? Body { get; init; }
+
+    /// <summary>
+    /// When set, the reported body is pruned to this many UTF-8 bytes (JSON with the fast JSON truncator,
+    /// XML with the XML truncator, anything else as a string), always <em>after</em> masking has run on the
+    /// whole body. <c>null</c> (the default) reports the body unpruned, as the Python SDK does.
+    /// </summary>
+    public int? ReportedBodyLimit { get; init; }
 
     /// <summary>The request headers (case-insensitive).</summary>
     public IReadOnlyDictionary<string, string> Headers { get; }
