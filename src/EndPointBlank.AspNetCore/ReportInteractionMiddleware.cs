@@ -67,17 +67,23 @@ public sealed class ReportInteractionMiddleware
         }
 
         string? body = null;
+        var abortedDuringUpload = false;
         if (_options.CaptureRequestBody)
         {
             try
             {
-                // The whole body is kept: masking runs on it before ReportedBodyLimit prunes it.
-                body = await HttpContextRequests.ReadBodyAsync(context, _options.MaxRequestBodyBytes, context.RequestAborted).ConfigureAwait(false);
+                // The whole body is kept: masking runs on it before ReportedBodyLimit prunes it. Not cancelled
+                // through RequestAborted: a read Kestrel cancels through the token leaves its body reader marked
+                // as reading, and the handler's own read would then fail ("Reading is already in progress"). On
+                // a client abort Kestrel fails the read itself, with an IOException.
+                body = await HttpContextRequests.ReadBodyAsync(context, _options.MaxRequestBodyBytes, CancellationToken.None).ConfigureAwait(false);
             }
-            catch (Exception)
+            catch (Exception ex)
             {
                 // Request reporting must never fail the request: a body that cannot be captured is not reported.
                 body = null;
+                abortedDuringUpload = IsClientAbort(context, ex);
+                RewindRequestBody(context);
             }
         }
 
@@ -107,6 +113,13 @@ public sealed class ReportInteractionMiddleware
         var aborted = false;
         try
         {
+            if (abortedDuringUpload)
+            {
+                // The client gave up on the upload: nobody is there to run the handler for.
+                aborted = true;
+                return;
+            }
+
             if (await RefusedAsync(context).ConfigureAwait(false))
             {
                 return;
@@ -244,6 +257,22 @@ public sealed class ReportInteractionMiddleware
         return endpoint is RouteEndpoint route
             ? new RouteEndpoint(guarded, route.RoutePattern, route.Order, route.Metadata, route.DisplayName)
             : new Endpoint(guarded, endpoint.Metadata, endpoint.DisplayName);
+    }
+
+    /// <summary>Puts a partly captured request body back at its start, when the buffered stream allows it.</summary>
+    private void RewindRequestBody(HttpContext context)
+    {
+        try
+        {
+            if (context.Request.Body.CanSeek)
+            {
+                context.Request.Body.Position = 0;
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Rewinding the request body after a failed capture failed");
+        }
     }
 
     /// <summary>Whether <paramref name="exception"/> is the request being aborted by the client rather than a failure.</summary>

@@ -326,7 +326,10 @@ date) headers to the response. It never overwrites a header the application set 
 - sends the response payload after the endpoint runs, in a `finally`, so it fires even on error
   or when the client disconnects (also during the upload). When the client went away before the
   response was sent, the row records status `499` ("Client Closed Request", .NET-only: WSGI has no
-  abort signal) instead of the status the application set, and no error is reported;
+  abort signal) instead of the status the application set, and no error is reported. A client
+  that gives up during the upload is seen while the body is captured, so the endpoint does not
+  run at all. 499 is best effort: a handler that ignores `RequestAborted` and writes its response
+  after the client left is recorded with the status it set;
 - sends unhandled exceptions as application errors, then rethrows them. An
   `UnauthorizedException` is rendered as a refusal and never reported, since unauthorized access
   is expected traffic.

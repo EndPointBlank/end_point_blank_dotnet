@@ -170,8 +170,13 @@ public class MiddlewareRobustnessTests
         var intake = new StubServer();
         var runtime = TestRuntime.Create(intake);
         using var aborted = new CancellationTokenSource();
+        var handled = 0;
         var middleware = new ReportInteractionMiddleware(
-            async c => await new StreamReader(c.Request.Body).ReadToEndAsync(c.RequestAborted),
+            async c =>
+            {
+                handled++;
+                await new StreamReader(c.Request.Body).ReadToEndAsync(c.RequestAborted);
+            },
             runtime,
             Options.Create(new EndPointBlankAspNetCoreOptions { RegisterEndpointsOnStartup = false }));
         var context = new DefaultHttpContext { RequestAborted = aborted.Token };
@@ -182,7 +187,9 @@ public class MiddlewareRobustnessTests
 
         var thrown = await Record.ExceptionAsync(() => middleware.InvokeAsync(context));
 
-        Assert.NotNull(thrown);
+        // The capture saw the abort: the handler is not run for a client that has gone.
+        Assert.Null(thrown);
+        Assert.Equal(0, handled);
         Assert.Empty(intake.To("/api/application_errors"));
         var request = Assert.Single(Rows(intake, "/api/application_requests"));
         Assert.Equal("/upload", request["path"]!.GetValue<string>());
