@@ -188,7 +188,9 @@ public sealed class RequestReporter : ReporterBase
             else if (System.Text.Encoding.UTF8.GetByteCount(reported.ToJsonString()) > limit)
             {
                 // A MaskHook may hand the body back already parsed: it is bounded all the same, and stays JSON.
-                masked["request"] = JsonNode.Parse(FastJsonTruncator.Truncate(reported, limit));
+                // A limit too small for any JSON (under 4 bytes, "null") leaves nothing to parse: no body.
+                var pruned = FastJsonTruncator.Truncate(reported, limit);
+                masked["request"] = pruned.Length == 0 ? null : JsonNode.Parse(pruned);
             }
         }
 

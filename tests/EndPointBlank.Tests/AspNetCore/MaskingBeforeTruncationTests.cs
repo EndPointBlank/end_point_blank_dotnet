@@ -181,4 +181,38 @@ public class MaskingBeforeTruncationTests
 
         Assert.Equal("{\"ok\":true}", Assert.Single(Rows(intake, "/api/application_requests"))["request"]!.ToJsonString());
     }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, true)]
+    [InlineData(3, true)]
+    [InlineData(0, false)]
+    [InlineData(3, false)]
+    public async Task A_reported_body_limit_too_small_for_any_json_still_writes_the_row(int limit, bool hookParses)
+    {
+        var intake = new StubServer();
+        var runtime = TestRuntime.Create(intake, o => o.MaskHook = (payload, _) =>
+        {
+            if (hookParses)
+            {
+                payload["request"] = new JsonObject { ["name"] = "a long enough value" };
+            }
+
+            return payload;
+        });
+        var request = new InboundRequest("POST", "/people", new Dictionary<string, string> { ["Content-Type"] = "application/json" })
+        {
+            Body = "{\"name\":\"a long enough value\"}",
+            ReportedBodyLimit = limit,
+        };
+
+        using (RequestStore.Begin(request))
+        {
+            await runtime.Requests.WriteAsync();
+        }
+
+        var row = Assert.Single(Rows(intake, "/api/application_requests"));
+        var reported = row["request"];
+        Assert.True(reported is null || Encoding.UTF8.GetByteCount(reported.ToJsonString()) <= Math.Max(limit, 4), reported?.ToJsonString());
+    }
 }
