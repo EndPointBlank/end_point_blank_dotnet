@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Cors.Infrastructure;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -87,12 +88,20 @@ public sealed class ReportInteractionMiddleware
         try
         {
             if (context.GetEndpoint() is { } endpoint
-                && endpoint.Metadata.GetMetadata<IEndPointBlankCheckMetadata>() is { } required
-                && !IsCorsPreflight(context, endpoint)
-                && await EndPointBlankGate.CheckAsync(context, required.Check).ConfigureAwait(false) is { } refusal)
+                && endpoint.Metadata.GetMetadata<IEndPointBlankCheckMetadata>() is { } required)
             {
-                await EndPointBlankGate.WriteRefusalAsync(context, refusal).ConfigureAwait(false);
-                return;
+                if (IsCorsPreflight(context, endpoint))
+                {
+                    // The CORS middleware (wherever it sits) answers a preflight it has a policy for without
+                    // running the endpoint. Anything else falls through to the endpoint, so the endpoint is
+                    // swapped for one that checks first: the protected handler never runs unchecked.
+                    context.SetEndpoint(CheckedEndpoint(endpoint, required.Check));
+                }
+                else if (await EndPointBlankGate.CheckAsync(context, required.Check).ConfigureAwait(false) is { } refusal)
+                {
+                    await EndPointBlankGate.WriteRefusalAsync(context, refusal).ConfigureAwait(false);
+                    return;
+                }
             }
 
             await _next(context).ConfigureAwait(false);
@@ -126,15 +135,44 @@ public sealed class ReportInteractionMiddleware
     }
 
     /// <summary>
-    /// A CORS preflight matched to an endpoint with CORS metadata. It carries no credentials, so checking it would
-    /// refuse it; it never runs the endpoint either: the CORS middleware answers it, and without one ASP.NET Core's
-    /// endpoint middleware refuses to run an endpoint with CORS metadata.
+    /// A CORS preflight matched to an endpoint with CORS metadata. It carries no credentials, so checking it up front
+    /// would refuse a preflight the CORS middleware is about to answer. It is not trusted to stay out of the
+    /// endpoint, though: when no CORS policy resolves (a misspelt <c>RequireCors</c> name, <c>[EnableCors]</c>
+    /// with no default policy, no <c>UseCors()</c>), ASP.NET Core passes it on to the endpoint, so the middleware
+    /// replaces the endpoint with <see cref="CheckedEndpoint"/> first.
     /// </summary>
     internal static bool IsCorsPreflight(HttpContext context, Endpoint endpoint) =>
         HttpMethods.IsOptions(context.Request.Method)
         && context.Request.Headers.ContainsKey("Origin")
         && context.Request.Headers.ContainsKey("Access-Control-Request-Method")
         && endpoint.Metadata.GetMetadata<ICorsMetadata>() is not null;
+
+    /// <summary>
+    /// <paramref name="endpoint"/> with the same metadata (so <c>UseCors()</c> still finds its policy) and route
+    /// pattern, whose handler runs the EndPointBlank check first and writes the refusal instead of running
+    /// the original handler when the check fails.
+    /// </summary>
+    internal static Endpoint CheckedEndpoint(Endpoint endpoint, EndPointBlankCheck check)
+    {
+        var inner = endpoint.RequestDelegate;
+        RequestDelegate guarded = async context =>
+        {
+            if (await EndPointBlankGate.CheckAsync(context, check).ConfigureAwait(false) is { } refusal)
+            {
+                await EndPointBlankGate.WriteRefusalAsync(context, refusal).ConfigureAwait(false);
+                return;
+            }
+
+            if (inner is not null)
+            {
+                await inner(context).ConfigureAwait(false);
+            }
+        };
+
+        return endpoint is RouteEndpoint route
+            ? new RouteEndpoint(guarded, route.RoutePattern, route.Order, route.Metadata, route.DisplayName)
+            : new Endpoint(guarded, endpoint.Metadata, endpoint.DisplayName);
+    }
 
     /// <summary>Whether <paramref name="exception"/> is the request being aborted by the client rather than a failure.</summary>
     internal static bool IsClientAbort(HttpContext context, Exception exception) =>

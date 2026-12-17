@@ -108,6 +108,97 @@ public class PipelineValidationTests
         Assert.Equal(403, (int)(await client.SendAsync(real)).StatusCode);
     }
 
+    private static HttpRequestMessage Preflight(string path, string method)
+    {
+        var preflight = new HttpRequestMessage(HttpMethod.Options, path);
+        preflight.Headers.Add("Origin", "https://web.test");
+        preflight.Headers.Add("Access-Control-Request-Method", method);
+        return preflight;
+    }
+
+    private static async Task AssertPreflightNeverRunsTheHandler(
+        Action<WebApplicationBuilder>? build,
+        Func<WebApplication, Func<IResult>, IEndpointConventionBuilder> map,
+        bool useCors = true,
+        string method = "GET")
+    {
+        var intake = new StubServer { Responder = Refuse };
+        await using var app = Build(intake, build);
+        app.UseRouting();
+        app.UseEndPointBlank();
+        if (useCors)
+        {
+            app.UseCors();
+        }
+
+        var ran = 0;
+        map(app, () =>
+        {
+            Interlocked.Increment(ref ran);
+            return Results.Text("SECRET-DATA");
+        }).WithMetadata(new EndPointBlankAuthorizedAttribute());
+        await app.StartAsync();
+
+        using var preflight = Preflight("/secret", method);
+        var answer = await app.GetTestClient().SendAsync(preflight);
+
+        Assert.Equal(0, ran);
+        Assert.DoesNotContain("SECRET-DATA", await answer.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.Equal(403, (int)answer.StatusCode);
+    }
+
+    [Fact]
+    public Task A_preflight_to_an_endpoint_whose_cors_policy_is_missing_never_runs_the_handler() =>
+        AssertPreflightNeverRunsTheHandler(
+            b => b.Services.AddCors(),
+            (app, handler) => app.MapGet("/secret", handler).RequireCors("no-such-policy"));
+
+    [Fact]
+    public Task A_preflight_to_an_unnamed_enable_cors_endpoint_with_no_default_policy_never_runs_the_handler() =>
+        AssertPreflightNeverRunsTheHandler(
+            b => b.Services.AddCors(o => o.AddPolicy("other", p => p.AllowAnyOrigin())),
+            (app, handler) => app.MapGet("/secret", handler).WithMetadata(new Microsoft.AspNetCore.Cors.EnableCorsAttribute()));
+
+    [Fact]
+    public Task A_post_endpoint_with_a_missing_policy_never_runs_on_a_preflight() =>
+        AssertPreflightNeverRunsTheHandler(
+            b => b.Services.AddCors(),
+            (app, handler) => app.MapPost("/secret", handler).RequireCors("typo"),
+            method: "POST");
+
+    [Fact]
+    public Task A_preflight_without_use_cors_and_the_security_metadata_check_suppressed_never_runs_the_handler() =>
+        AssertPreflightNeverRunsTheHandler(
+            b =>
+            {
+                b.Services.AddCors(o => o.AddPolicy("web", p => p.WithOrigins("https://web.test").AllowAnyMethod()));
+                b.Services.Configure<Microsoft.AspNetCore.Routing.RouteOptions>(o => o.SuppressCheckForUnhandledSecurityMetadata = true);
+            },
+            (app, handler) => app.MapGet("/secret", handler).RequireCors("web"),
+            useCors: false);
+
+    [Fact]
+    public async Task A_preflight_answered_by_use_cors_is_reported_with_the_cors_status()
+    {
+        var intake = new StubServer { Responder = Refuse };
+        await using var app = Build(intake, b => b.Services.AddCors(o => o.AddDefaultPolicy(p => p.WithOrigins("https://web.test").AllowAnyMethod())));
+        app.UseRouting();
+        app.UseEndPointBlank();
+        app.UseCors();
+        var ran = 0;
+        app.MapDelete("/secret", () => Interlocked.Increment(ref ran)).WithMetadata(new EndPointBlankAuthorizedAttribute(), new Microsoft.AspNetCore.Cors.EnableCorsAttribute());
+        await app.StartAsync();
+
+        using var preflight = new HttpRequestMessage(HttpMethod.Options, "/secret");
+        preflight.Headers.Add("Origin", "https://web.test");
+        preflight.Headers.Add("Access-Control-Request-Method", "DELETE");
+        var answer = await app.GetTestClient().SendAsync(preflight);
+
+        Assert.Equal(204, (int)answer.StatusCode);
+        Assert.Equal(0, ran);
+        Assert.Empty(intake.To("/api/authorize"));
+    }
+
     [Fact]
     public void A_plain_options_request_is_not_a_preflight()
     {

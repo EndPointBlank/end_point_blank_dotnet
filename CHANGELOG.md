@@ -59,7 +59,8 @@ authentication to intake, and the same management API paths, headers and error c
   - `RequireEndPointBlankAuthorization()`/`RequireEndPointBlankAuthentication()` endpoint
     filters, and `[EndPointBlankAuthorized]`/`[EndPointBlankAuthenticated]` for MVC. On a minimal
     API endpoint the attributes need `UseEndPointBlank()` after routing; the application refuses
-    to start otherwise, so they never fail open. CORS preflights are passed through unchecked;
+    to start otherwise, so they never fail open. CORS preflights are left to `UseCors()`, and one that no CORS policy answers is checked
+    before the handler runs;
   - `WithEndPointBlankVersions(...)`/`[EndPointBlankVersions]`;
   - endpoint registration from `EndpointDataSource` at startup;
   - an `IExceptionHandler` that reports once;

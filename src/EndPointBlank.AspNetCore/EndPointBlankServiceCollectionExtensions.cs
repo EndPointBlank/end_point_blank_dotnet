@@ -63,8 +63,9 @@ public static class EndPointBlankServiceCollectionExtensions
     /// <see cref="EndPointBlankAuthorizedAttribute"/>/<see cref="EndPointBlankAuthenticatedAttribute"/> metadata on a
     /// minimal API endpoint is enforced only by this middleware. The application refuses to start when such an
     /// endpoint exists and this middleware is missing or runs before an explicit <c>UseRouting()</c>. CORS preflight
-    /// requests to an endpoint with CORS metadata are passed through unchecked (they carry no credentials), so the
-    /// order relative to <c>UseCors()</c> does not matter.
+    /// requests to an endpoint with CORS metadata are left to <c>UseCors()</c> (they carry no credentials), so the
+    /// order relative to <c>UseCors()</c> does not matter; a preflight no CORS policy answers is checked before the
+    /// endpoint's handler runs, so it is refused rather than reaching a protected handler.
     /// </remarks>
     /// <param name="app">The application.</param>
     /// <returns>The application.</returns>

@@ -247,8 +247,12 @@ Route authorization is enforced with these, in order of preference:
   `UseRouting()`.
 
 CORS preflight requests (`OPTIONS` with `Origin` and `Access-Control-Request-Method`) to an
-endpoint with CORS metadata are never checked: they carry no credentials, and ASP.NET Core never
-runs the endpoint for them. So `UseEndPointBlank()` may come before or after `UseCors()`.
+endpoint with CORS metadata are not checked up front, because they carry no credentials and
+`UseCors()` answers them. So `UseEndPointBlank()` may come before or after `UseCors()`. If no
+CORS policy answers the preflight (a misspelt `RequireCors` name, `[EnableCors]` with no default
+policy, no `UseCors()`), ASP.NET Core would pass it on to the endpoint. The middleware therefore
+runs the check before the endpoint's handler in that case, and the preflight is refused like any
+other unauthenticated request: a protected handler never runs unchecked.
 
 ```csharp
 app.MapGet("/students/{id:int}", (int id) => ...).RequireEndPointBlankAuthorization();
