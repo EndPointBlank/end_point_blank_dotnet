@@ -19,7 +19,10 @@ namespace EndPointBlank.Tokens;
 /// Tokens are refreshed when they are within 2 minutes of expiry. Why a mint failed is kept per target
 /// (at most 64 targets) and read back with <see cref="LastFailure"/>.
 /// </para>
-/// <para>Thread-safe: reads take a snapshot that writes replace rather than mutate.</para>
+/// <para>
+/// Thread-safe: reads take a snapshot that writes replace rather than mutate. Mints are serialized by one
+/// asynchronous lock (as in the Python SDK); <see cref="Invalidate"/> and <see cref="Clear"/> never wait for it.
+/// </para>
 /// </remarks>
 public sealed class AccessTokens
 {
@@ -31,7 +34,11 @@ public sealed class AccessTokens
     private readonly IntakeHttp _http;
     private readonly ILogger _logger;
     private readonly TimeProvider _time;
+    // Held across the network call of a mint, so that concurrent callers for a token wait for one mint.
     private readonly SemaphoreSlim _lock = new(1, 1);
+
+    // Held only to swap the snapshots below; never across I/O, so a synchronous wait on it is brief.
+    private readonly object _writeLock = new();
     private Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
     private Dictionary<string, TokenResult> _failures = new(StringComparer.Ordinal);
     private List<string> _failureOrder = new();
@@ -98,26 +105,35 @@ public sealed class AccessTokens
             {
                 var payload = result.Payload!;
                 var key = payload["base_url"]!.GetValue<string>();
-                var entries = new Dictionary<string, Entry>(_entries, StringComparer.Ordinal);
-                if (matchedKey is not null && matchedKey != key)
+                var entry = new Entry(payload["token"]!.GetValue<string>(), ParseExpiry(payload["expired_at"]));
+                lock (_writeLock)
                 {
-                    entries.Remove(matchedKey);
+                    var entries = new Dictionary<string, Entry>(_entries, StringComparer.Ordinal);
+                    if (matchedKey is not null && matchedKey != key)
+                    {
+                        entries.Remove(matchedKey);
+                    }
+
+                    entries[key] = entry;
+                    Volatile.Write(ref _entries, entries);
+                    ForgetFailures(url, key);
                 }
 
-                entries[key] = new Entry(payload["token"]!.GetValue<string>(), ParseExpiry(payload["expired_at"]));
-                Volatile.Write(ref _entries, entries);
-                ForgetFailures(url, key);
                 return result;
             }
 
-            if (matchedKey is not null)
+            lock (_writeLock)
             {
-                var entries = new Dictionary<string, Entry>(_entries, StringComparer.Ordinal);
-                entries.Remove(matchedKey);
-                Volatile.Write(ref _entries, entries);
+                if (matchedKey is not null)
+                {
+                    var entries = new Dictionary<string, Entry>(_entries, StringComparer.Ordinal);
+                    entries.Remove(matchedKey);
+                    Volatile.Write(ref _entries, entries);
+                }
+
+                RecordFailure(url, result);
             }
 
-            RecordFailure(url, result);
             if (result.Outcome == TokenOutcome.CredentialRejected)
             {
                 _logger.LogError(
@@ -164,7 +180,7 @@ public sealed class AccessTokens
 
     /// <summary>
     /// Discards a held token, but only if it is still the one the caller had: of the requests rejected for
-    /// one stale token, only the first causes a new mint.
+    /// one stale token, only the first causes a new mint. Never waits for a mint in progress.
     /// </summary>
     /// <param name="staleToken">The token the caller was rejected for.</param>
     public void Invalidate(string? staleToken)
@@ -174,31 +190,29 @@ public sealed class AccessTokens
             return;
         }
 
-        _lock.Wait();
-        try
+        lock (_writeLock)
         {
+            if (!_entries.Values.Any(e => e.Token == staleToken))
+            {
+                return;
+            }
+
             var entries = _entries.Where(e => e.Value.Token != staleToken).ToDictionary(e => e.Key, e => e.Value, StringComparer.Ordinal);
             Volatile.Write(ref _entries, entries);
         }
-        finally
-        {
-            _lock.Release();
-        }
     }
 
-    /// <summary>Discards every held token and every recorded failure.</summary>
+    /// <summary>
+    /// Discards every held token and every recorded failure. Never waits for a mint in progress; a mint that
+    /// completes afterwards stores its fresh token.
+    /// </summary>
     public void Clear()
     {
-        _lock.Wait();
-        try
+        lock (_writeLock)
         {
             Volatile.Write(ref _entries, new Dictionary<string, Entry>(StringComparer.Ordinal));
             Volatile.Write(ref _failures, new Dictionary<string, TokenResult>(StringComparer.Ordinal));
             _failureOrder = new List<string>();
-        }
-        finally
-        {
-            _lock.Release();
         }
     }
 
@@ -299,6 +313,7 @@ public sealed class AccessTokens
         return best;
     }
 
+    /// <summary>Called with <see cref="_writeLock"/> held.</summary>
     private void RecordFailure(string url, TokenResult result)
     {
         // Failures are keyed on URLs a caller can invent without limit, so the map is bounded on insert.
@@ -320,6 +335,7 @@ public sealed class AccessTokens
         Volatile.Write(ref _failures, failures);
     }
 
+    /// <summary>Called with <see cref="_writeLock"/> held.</summary>
     private void ForgetFailures(string url, string key)
     {
         if (_failures.Count == 0)
