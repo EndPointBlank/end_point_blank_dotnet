@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <PackageId>EndPointBlank</PackageId>
+    <RootNamespace>EndPointBlank</RootNamespace>
+    <Description>.NET SDK for EndPointBlank: authorize service-to-service API calls, report endpoint versions, and see which clients still call deprecated API versions. Includes the organization management API client.</Description>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IsPackable>true</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="8.0.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="EndPointBlank.AspNetCore" />
+    <InternalsVisibleTo Include="EndPointBlank.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
+    <None Include="../../LICENSE" Pack="true" PackagePath="/" />
+  </ItemGroup>
+
+  <!--
+    EndPointBlankSdk.Version (sent as x-epb-sdk, lib_version and the management User-Agent) is generated from
+    $(Version) in Directory.Build.props: the version is defined in that one place only.
+  -->
+  <Target Name="GenerateEndPointBlankSdkVersion" BeforeTargets="CoreCompile" DependsOnTargets="PrepareForBuild">
+    <PropertyGroup>
+      <EndPointBlankSdkVersionFile>$(IntermediateOutputPath)EndPointBlankSdk.Version.g.cs</EndPointBlankSdkVersionFile>
+    </PropertyGroup>
+    <ItemGroup>
+      <EndPointBlankSdkVersionLine Include="// &lt;auto-generated/&gt; from $(MSBuildProjectFile): Version = $(Version)" />
+      <EndPointBlankSdkVersionLine Include="namespace EndPointBlank%3B" />
+      <EndPointBlankSdkVersionLine Include="public static partial class EndPointBlankSdk" />
+      <EndPointBlankSdkVersionLine Include="{" />
+      <EndPointBlankSdkVersionLine Include="    /// &lt;summary&gt;This library's version, sent as &lt;c&gt;x-epb-sdk: dotnet/&amp;lt%3Bversion&amp;gt%3B&lt;/c&gt; and &lt;c&gt;lib_version&lt;/c&gt;.&lt;/summary&gt;" />
+      <EndPointBlankSdkVersionLine Include="    public const string Version = &quot;$(Version)&quot;%3B" />
+      <EndPointBlankSdkVersionLine Include="}" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(EndPointBlankSdkVersionFile)" Lines="@(EndPointBlankSdkVersionLine)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <Compile Include="$(EndPointBlankSdkVersionFile)" />
+      <FileWrites Include="$(EndPointBlankSdkVersionFile)" />
+    </ItemGroup>
+  </Target>
+
+</Project>
