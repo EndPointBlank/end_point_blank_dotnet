@@ -1,0 +1,64 @@
+name: Publish
+
+# Publishes EndPointBlank and EndPointBlank.AspNetCore to nuget.org when a GitHub Release is published.
+# Requires repo secret NUGET_API_KEY (a nuget.org API key with "Push" scope for both package ids,
+# or a glob such as EndPointBlank*). Skips gracefully (no failure) until that secret is configured.
+#
+# Release flow: bump <Version> in Directory.Build.props and the CHANGELOG, merge, then
+#   gh release create v0.1.0 --repo EndPointBlank/end_point_blank_dotnet --target master --title v0.1.0 --generate-notes
+# The job refuses to publish when the release tag doesn't match <Version> (e.g. tag v0.2.0, props 0.1.0).
+# The symbol packages (.snupkg) beside each .nupkg are pushed with them.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      DOTNET_NOLOGO: 1
+    steps:
+      - name: Check credentials
+        id: guard
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: |
+          if [ -z "$NUGET_API_KEY" ]; then
+            echo "::warning::NUGET_API_KEY not configured — skipping publish. Add it in repo Settings → Secrets to enable."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.guard.outputs.ready == 'true'
+      - uses: actions/setup-dotnet@v4
+        if: steps.guard.outputs.ready == 'true'
+        with:
+          dotnet-version: '8.0.x'
+      - name: Check the release tag matches the package version
+        if: steps.guard.outputs.ready == 'true' && github.event_name == 'release'
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version="$(dotnet msbuild src/EndPointBlank/EndPointBlank.csproj -getProperty:Version)"
+          if [ "${TAG#v}" != "$version" ]; then
+            echo "::error::Release tag $TAG does not match <Version> $version in Directory.Build.props."
+            exit 1
+          fi
+      - run: dotnet restore
+        if: steps.guard.outputs.ready == 'true'
+      - run: dotnet build --no-restore -c Release -warnaserror
+        if: steps.guard.outputs.ready == 'true'
+      - run: dotnet test --no-build -c Release
+        if: steps.guard.outputs.ready == 'true'
+      - run: dotnet pack --no-build -c Release -o artifacts
+        if: steps.guard.outputs.ready == 'true'
+      - name: Publish to nuget.org
+        if: steps.guard.outputs.ready == 'true'
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: dotnet nuget push "artifacts/*.nupkg" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
