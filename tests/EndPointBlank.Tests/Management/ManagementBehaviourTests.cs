@@ -92,7 +92,7 @@ public class ManagementRequestTests
         Assert.Equal("https://portal.test/api/v1/organization", request.Uri.ToString());
         Assert.Equal("Bearer " + Key, request.Header("Authorization"));
         Assert.Equal("application/json", request.Header("Accept"));
-        Assert.Equal("end-point-blank-dotnet/0.1.0 (management; dotnet)", request.Header("User-Agent"));
+        Assert.Equal("end-point-blank-dotnet/" + EndPointBlankSdk.Version + " (management; dotnet)", request.Header("User-Agent"));
         Assert.Null(request.Header("x-epb-sdk"));
         Assert.DoesNotContain(request.Headers.Values, v => v.StartsWith("Basic", StringComparison.Ordinal));
     }

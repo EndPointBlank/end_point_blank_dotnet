@@ -4,11 +4,12 @@ namespace EndPointBlank;
 /// The process-wide entry point for code that does not use dependency injection:
 /// <see cref="Configure"/> once at startup, then use <see cref="Current"/>.
 /// </summary>
-public static class EndPointBlankSdk
+/// <remarks>
+/// <c>Version</c>, this library's version, is generated at build time from the MSBuild <c>Version</c> property in
+/// <c>Directory.Build.props</c>, so the package version and what the SDK reports to intake cannot drift apart.
+/// </remarks>
+public static partial class EndPointBlankSdk
 {
-    /// <summary>This library's version, sent as <c>x-epb-sdk: dotnet/&lt;version&gt;</c> and <c>lib_version</c>.</summary>
-    public const string Version = "0.1.0";
-
     private static readonly Lazy<EndPointBlankRuntime> Default = new(() => new EndPointBlankRuntime(new EndPointBlankOptions()));
 
     /// <summary>The process-wide runtime, created on first use with <c>ENDPOINTBLANK_*</c> environment fallbacks.</summary>

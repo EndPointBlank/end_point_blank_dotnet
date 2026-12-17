@@ -274,7 +274,7 @@ public class EndpointRegistrationTests
         var body = call.Json;
         Assert.Equal("students-api", body["application"]!.GetValue<string>());
         Assert.Equal("test", body["environment"]!.GetValue<string>());
-        Assert.Equal("0.1.0", body["lib_version"]!.GetValue<string>());
+        Assert.Equal(EndPointBlankSdk.Version, body["lib_version"]!.GetValue<string>());
         Assert.Equal("1.2.3", body["app_version"]!.GetValue<string>());
         Assert.False(string.IsNullOrEmpty(body["hostname"]!.GetValue<string>()));
         Assert.True(JsonNode.DeepEquals(

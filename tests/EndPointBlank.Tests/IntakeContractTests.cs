@@ -150,7 +150,7 @@ public class IntakeContractTests
         {
             Assert.Equal(HttpMethod.Post, call.Method);
             Assert.Equal(basic, call.Header("Authorization"));
-            Assert.Equal("dotnet/0.1.0", call.Header("x-epb-sdk"));
+            Assert.Equal("dotnet/" + EndPointBlankSdk.Version, call.Header("x-epb-sdk"));
             Assert.StartsWith("application/json", call.Header("Content-Type"));
         }
     }

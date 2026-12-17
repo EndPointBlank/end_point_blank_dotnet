@@ -22,4 +22,28 @@
     <None Include="../../LICENSE" Pack="true" PackagePath="/" />
   </ItemGroup>
 
+  <!--
+    EndPointBlankSdk.Version (sent as x-epb-sdk, lib_version and the management User-Agent) is generated from
+    $(Version) in Directory.Build.props: the version is defined in that one place only.
+  -->
+  <Target Name="GenerateEndPointBlankSdkVersion" BeforeTargets="CoreCompile" DependsOnTargets="PrepareForBuild">
+    <PropertyGroup>
+      <EndPointBlankSdkVersionFile>$(IntermediateOutputPath)EndPointBlankSdk.Version.g.cs</EndPointBlankSdkVersionFile>
+    </PropertyGroup>
+    <ItemGroup>
+      <EndPointBlankSdkVersionLine Include="// &lt;auto-generated/&gt; from $(MSBuildProjectFile): Version = $(Version)" />
+      <EndPointBlankSdkVersionLine Include="namespace EndPointBlank%3B" />
+      <EndPointBlankSdkVersionLine Include="public static partial class EndPointBlankSdk" />
+      <EndPointBlankSdkVersionLine Include="{" />
+      <EndPointBlankSdkVersionLine Include="    /// &lt;summary&gt;This library's version, sent as &lt;c&gt;x-epb-sdk: dotnet/&amp;lt%3Bversion&amp;gt%3B&lt;/c&gt; and &lt;c&gt;lib_version&lt;/c&gt;.&lt;/summary&gt;" />
+      <EndPointBlankSdkVersionLine Include="    public const string Version = &quot;$(Version)&quot;%3B" />
+      <EndPointBlankSdkVersionLine Include="}" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(EndPointBlankSdkVersionFile)" Lines="@(EndPointBlankSdkVersionLine)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <Compile Include="$(EndPointBlankSdkVersionFile)" />
+      <FileWrites Include="$(EndPointBlankSdkVersionFile)" />
+    </ItemGroup>
+  </Target>
+
 </Project>
