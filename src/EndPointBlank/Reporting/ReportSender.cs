@@ -203,8 +203,9 @@ internal sealed class ReportSender : IAsyncDisposable, IDisposable
             {
                 await all.WaitAsync(timeout).ConfigureAwait(false);
             }
-            catch (TimeoutException)
+            catch (Exception ex) when (ex is TimeoutException or ArgumentOutOfRangeException)
             {
+                // Out of time (or a timeout no timer accepts): stop the workers rather than leave them running.
                 Abort();
                 await all.ConfigureAwait(false);
             }

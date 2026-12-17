@@ -81,7 +81,7 @@ still takes effect, as long as no explicit value was set for that setting.
 | `Environment` | `ENDPOINTBLANK_ENV` | `null` | Runtime environment name (e.g. `"production"`). |
 | `WorkerCount` | — | `4` | Background workers per report stream when `LogMode = LogMode.Delayed`. Less than 1 throws. |
 | `LogMode` | — | `LogMode.Direct` | `Direct` sends each report as it is written; `Delayed` queues it for background workers. |
-| `ShutdownTimeout` | — | 5 seconds | How long `DisposeAsync` keeps sending queued reports before it cancels and drops the rest. Negative throws. |
+| `ShutdownTimeout` | — | 5 seconds | How long `DisposeAsync` keeps sending queued reports before it cancels and drops the rest. `Timeout.InfiniteTimeSpan` or a value over about 24.8 days (`TimeSpan.MaxValue`) waits until everything is sent; any other negative value throws. |
 | `VersionFinder` | — | `null` | Optional `Func<InboundRequest, string?>` for custom API-version detection, overriding the built-in header/query/path lookup. |
 | `ApplicationVersion` | — | `null` | Overrides the app version sent with endpoint registration (`app_version`). |
 | `TokenTtl` | — | `null` | Optional access-token TTL in seconds, sent to the token endpoint. Less than 1 throws. |

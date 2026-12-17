@@ -110,8 +110,14 @@ public sealed class EndPointBlankRuntime : IAsyncDisposable, IDisposable
     /// <returns>A task that completes when done.</returns>
     public async ValueTask DisposeAsync()
     {
-        await _sender.DisposeAsync().ConfigureAwait(false);
-        _http.Dispose();
+        try
+        {
+            await _sender.DisposeAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            _http.Dispose();
+        }
     }
 
     /// <summary>

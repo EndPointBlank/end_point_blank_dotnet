@@ -134,17 +134,29 @@ public sealed class EndPointBlankOptions
     /// <summary>
     /// How long disposing the runtime waits for queued reports (<see cref="EndPointBlank.LogMode.Delayed"/>) to be
     /// sent before it cancels the sends in flight and drops the rest (default 5 seconds).
+    /// <see cref="Timeout.InfiniteTimeSpan"/>, or any value longer than a timer can measure (such as
+    /// <see cref="TimeSpan.MaxValue"/>), waits until everything queued is sent and reads back as
+    /// <see cref="Timeout.InfiniteTimeSpan"/>.
     /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException">When assigned a negative value.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">When assigned any other negative value.</exception>
     public TimeSpan ShutdownTimeout
     {
         get => _shutdownTimeout;
         set
         {
+            if (value == Timeout.InfiniteTimeSpan || value > MaxFiniteShutdownTimeout)
+            {
+                _shutdownTimeout = Timeout.InfiniteTimeSpan;
+                return;
+            }
+
             ArgumentOutOfRangeException.ThrowIfLessThan(value, TimeSpan.Zero);
             _shutdownTimeout = value;
         }
     }
+
+    /// <summary>The longest finite <see cref="ShutdownTimeout"/>: what timers and <c>Task.WaitAsync</c> accept.</summary>
+    internal static readonly TimeSpan MaxFiniteShutdownTimeout = TimeSpan.FromMilliseconds(int.MaxValue);
 
     /// <summary><see cref="EndPointBlank.LogMode.Direct"/> (default) sends each report as written; <see cref="EndPointBlank.LogMode.Delayed"/> queues them.</summary>
     public LogMode LogMode { get; set; } = LogMode.Direct;

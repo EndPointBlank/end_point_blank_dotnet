@@ -104,3 +104,44 @@ public class ShutdownTests
         Assert.Equal(20, intake.To("/api/application_logs").Sum(c => c.Json["payload"]!.AsArray().Count));
     }
 }
+
+/// <summary>A shutdown timeout too large for a timer means "wait until sent", never a failed dispose (review N2).</summary>
+public class ShutdownTimeoutRangeTests
+{
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(long.MaxValue)]
+    public void Infinite_or_huge_timeouts_mean_wait_until_sent(long ticks)
+    {
+        var options = new EndPointBlankOptions { ShutdownTimeout = ticks == -1 ? Timeout.InfiniteTimeSpan : TimeSpan.FromTicks(ticks) };
+
+        Assert.Equal(Timeout.InfiniteTimeSpan, options.ShutdownTimeout);
+    }
+
+    [Fact]
+    public void Other_negative_timeouts_still_throw()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new EndPointBlankOptions { ShutdownTimeout = TimeSpan.FromSeconds(-2) });
+    }
+
+    [Theory]
+    [InlineData(100)]
+    [InlineData(-1)]
+    public async Task Dispose_async_with_a_huge_timeout_sends_what_is_queued_and_does_not_throw(int days)
+    {
+        var intake = new StubServer();
+        var runtime = new EndPointBlankRuntime(TestRuntime.Options(o =>
+        {
+            o.LogMode = LogMode.Delayed;
+            o.ShutdownTimeout = days < 0 ? TimeSpan.MaxValue : TimeSpan.FromDays(days);
+        }), intakeHandler: intake);
+        for (var i = 0; i < 5; i++)
+        {
+            await runtime.Logs.InfoAsync("entry " + i);
+        }
+
+        await runtime.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(5, intake.To("/api/application_logs").Sum(c => c.Json["payload"]!.AsArray().Count));
+    }
+}
