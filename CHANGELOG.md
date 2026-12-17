@@ -40,7 +40,9 @@ authentication to intake, and the same management API paths, headers and error c
   Masking always runs on the whole body. Only then are request bodies over 10,000 bytes pruned
   (structurally for JSON and XML; pruned JSON is always valid JSON). A request body over
   `MaxRequestBodyBytes` is not reported rather than cut mid-document. Python never prunes request
-  bodies at all.
+  bodies at all. Response bodies are likewise masked whole and only then cut to 1024 characters
+  (Python cuts first); compressed, non-text, or over-`MaxResponseBodyBytes` response bodies are not
+  reported.
 - **Deprecation headers.** RFC 9745 `Deprecation` and RFC 8594 `Sunset` headers come from the
   grant's deprecation block. They never overwrite a header the application set.
 - **Endpoint registration.** `EndpointRegistration.RegisterAsync` posts to

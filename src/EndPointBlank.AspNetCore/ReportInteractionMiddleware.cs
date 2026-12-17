@@ -121,7 +121,7 @@ public sealed class ReportInteractionMiddleware
 
             status ??= context.Response.StatusCode;
             var headers = context.Response.Headers.Select(h => new KeyValuePair<string, string>(h.Key, h.Value.ToString())).ToList();
-            await _runtime.Responses.WriteAsync(status, headers, capture?.Captured(), cancellationToken: CancellationToken.None).ConfigureAwait(false);
+            await _runtime.Responses.WriteAsync(status, headers, ReportableBody(context.Response, capture), cancellationToken: CancellationToken.None).ConfigureAwait(false);
         }
     }
 
@@ -137,13 +137,51 @@ public sealed class ReportInteractionMiddleware
         await runtime.Errors.ReportAsync(exception, CancellationToken.None).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// The captured response body as text, or <c>null</c> when it is not reportable: nothing was captured, the
+    /// body outgrew the capture (a cut-off document cannot be masked reliably), it is compressed, or it
+    /// declares a content type that is not text.
+    /// </summary>
+    internal static string? ReportableBody(HttpResponse response, CapturingStream? capture)
+    {
+        if (capture is null || capture.Overflowed)
+        {
+            return null;
+        }
+
+        var encoding = response.Headers.ContentEncoding.ToString();
+        if (encoding.Length > 0 && !encoding.Equals("identity", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        return IsText(response.ContentType) ? capture.Captured() : null;
+    }
+
+    internal static bool IsText(string? contentType)
+    {
+        if (string.IsNullOrEmpty(contentType))
+        {
+            // Undeclared: reported as text, as before; masking still runs on it.
+            return true;
+        }
+
+        var type = contentType.Split(';', 2)[0].Trim().ToLowerInvariant();
+        return type.StartsWith("text/", StringComparison.Ordinal)
+            || type.EndsWith("/json", StringComparison.Ordinal)
+            || type.EndsWith("+json", StringComparison.Ordinal)
+            || type.EndsWith("/xml", StringComparison.Ordinal)
+            || type.EndsWith("+xml", StringComparison.Ordinal)
+            || type is "application/javascript" or "application/x-www-form-urlencoded" or "application/graphql";
+    }
+
     private static void ApplyDeprecationHeaders(HttpContext context, RequestState state)
     {
         var headers = context.Response.Headers;
         DeprecationHeaders.Apply(state.Deprecation, name => headers.ContainsKey(name), (name, value) => headers[name] = value);
     }
 
-    private sealed class CapturingStream : Stream
+    internal sealed class CapturingStream : Stream
     {
         private readonly Stream _inner;
         private readonly MemoryStream _copy = new();
@@ -168,6 +206,9 @@ public sealed class ReportInteractionMiddleware
             get => throw new NotSupportedException();
             set => throw new NotSupportedException();
         }
+
+        /// <summary>Whether the body was longer than the capture limit, so <see cref="Captured"/> holds only its start.</summary>
+        public bool Overflowed { get; private set; }
 
         public string? Captured() => _copy.Length == 0 ? null : System.Text.Encoding.UTF8.GetString(_copy.GetBuffer(), 0, (int)_copy.Length);
 
@@ -199,6 +240,11 @@ public sealed class ReportInteractionMiddleware
         private void Keep(ReadOnlySpan<byte> bytes)
         {
             var room = _max - (int)_copy.Length;
+            if (bytes.Length > room)
+            {
+                Overflowed = true;
+            }
+
             if (room > 0)
             {
                 _copy.Write(bytes[..Math.Min(room, bytes.Length)]);

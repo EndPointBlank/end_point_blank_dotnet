@@ -21,12 +21,17 @@ public sealed class EndPointBlankAspNetCoreOptions
 
     /// <summary>
     /// Whether response bodies are captured into the response record (default <c>false</c>, which reports
-    /// no body, as the Python WSGI middleware does). At most <see cref="MaxResponseBodyBytes"/> are kept.
+    /// no body, as the Python WSGI middleware does). See <see cref="MaxResponseBodyBytes"/>.
     /// </summary>
     public bool CaptureResponseBody { get; set; }
 
-    /// <summary>The most response-body bytes captured (default 4096; the record keeps 1024 characters).</summary>
-    public int MaxResponseBodyBytes { get; set; } = 4096;
+    /// <summary>
+    /// The longest response body that is reported (default 64 KiB). A longer body is reported as <c>null</c>
+    /// rather than cut, because a partial document cannot be masked reliably. Masking runs on the whole body;
+    /// the record then keeps the first 1024 characters of the masked text. Only text bodies (<c>text/*</c>,
+    /// JSON, XML, form data) without a <c>Content-Encoding</c> are reported.
+    /// </summary>
+    public int MaxResponseBodyBytes { get; set; } = 64 * 1024;
 
     /// <summary>Whether the route table is registered with EndPointBlank once the application has started (default <c>true</c>).</summary>
     public bool RegisterEndpointsOnStartup { get; set; } = true;

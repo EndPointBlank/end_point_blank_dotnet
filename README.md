@@ -324,8 +324,8 @@ Integration settings are the second argument of `AddEndPointBlank`:
 | `CaptureRequestBody` | `true` | Report the request body. |
 | `MaxRequestBodyBytes` | 1 MiB | The longest body that is reported; a longer one is reported as `null`, never cut. |
 | `ReportedBodyLimit` | `10000` | After masking, a body over this many bytes is pruned (JSON and XML structurally, anything else as text). |
-| `CaptureResponseBody` | `false` | Report the response body (at most 1024 characters are sent). |
-| `MaxResponseBodyBytes` | `4096` | The most of a response body that is copied. |
+| `CaptureResponseBody` | `false` | Report text response bodies (masked whole, then cut to 1024 characters). Compressed and non-text bodies are not reported. |
+| `MaxResponseBodyBytes` | 64 KiB | The longest response body that is reported; a longer one is reported as `null`, never cut before masking. |
 | `RegisterEndpointsOnStartup` | `true` | Register the route table once the application has started. |
 
 You can also call the writers directly, e.g. from a background job:

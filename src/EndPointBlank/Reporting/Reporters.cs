@@ -179,7 +179,7 @@ public sealed class ResponseReporter : ReporterBase
 
     /// <summary>
     /// Sends the response record for the current request (<c>Set-Cookie</c> and the other sensitive headers
-    /// dropped, the body cut to 1024 characters plus <c>"..."</c>, then masking).
+    /// dropped, then masking on the whole body, then the masked body cut to 1024 characters plus <c>"..."</c>).
     /// </summary>
     /// <param name="status">The response status.</param>
     /// <param name="headers">The response headers.</param>
@@ -206,14 +206,26 @@ public sealed class ResponseReporter : ReporterBase
             ["uuid"] = state?.Uuid,
             ["status"] = status,
             ["headers"] = HeadersNode(headers),
-            ["body"] = body is null ? null : body.Length > BodyLimit ? body[..BodyLimit] + "..." : body,
+            ["body"] = body,
             ["sent_at"] = Now(),
             ["route"] = state?.RoutePattern,
             ["method"] = state?.Request.Method,
             ["data"] = DataNode(data),
             ["source_application_environment_id"] = state?.SourceApplicationEnvironmentId,
         };
-        return Mask(payload, "response");
+
+        // Masking sees the whole body (a body cut first is no longer JSON, so path rules could not apply);
+        // only the masked text is cut to BodyLimit characters.
+        var masked = Mask(payload, "response");
+        if (masked.TryGetPropertyValue("body", out var reported)
+            && reported is JsonValue text
+            && text.TryGetValue<string>(out var maskedBody)
+            && maskedBody.Length > BodyLimit)
+        {
+            masked["body"] = maskedBody[..BodyLimit] + "...";
+        }
+
+        return masked;
     }
 }
 
