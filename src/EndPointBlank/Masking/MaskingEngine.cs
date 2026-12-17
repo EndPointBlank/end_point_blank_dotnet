@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -25,6 +26,9 @@ internal abstract record PathToken
 public static class MaskingEngine
 {
     private static readonly TimeSpan RegexTimeout = TimeSpan.FromSeconds(1);
+
+    // Re-serialized bodies keep <, >, &, ', + and non-ASCII text readable instead of \uXXXX escapes.
+    private static readonly JsonSerializerOptions Readable = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     private static readonly Regex NameRe = new(@"\G[A-Za-z0-9_]+", RegexOptions.CultureInvariant);
     private static readonly Regex IndexRe = new(@"\G(\d+)\]", RegexOptions.CultureInvariant);
 
@@ -65,6 +69,32 @@ public static class MaskingEngine
         }
 
         return hook is null ? masked : hook(masked, recordType);
+    }
+
+    /// <summary>
+    /// Why <paramref name="rule"/> can never mask anything (an unsupported path or a pattern .NET cannot compile,
+    /// such as Python's <c>(?P&lt;name&gt;...)</c>), or <c>null</c> when it is usable. Such a rule is a no-op.
+    /// </summary>
+    internal static string? Problem(MaskingRule rule)
+    {
+        if (!string.IsNullOrEmpty(rule.Path) && ParsePath(rule.Path) is null)
+        {
+            return $"path '{rule.Path}' is not in the supported JSONPath subset";
+        }
+
+        if (!string.IsNullOrEmpty(rule.Regex))
+        {
+            try
+            {
+                _ = new Regex(rule.Regex, RegexOptions.CultureInvariant, RegexTimeout);
+            }
+            catch (ArgumentException ex)
+            {
+                return $"regex '{rule.Regex}' is not a valid .NET regular expression ({ex.Message})";
+            }
+        }
+
+        return null;
     }
 
     /// <summary>Parses the supported JSONPath subset; <c>null</c> for blank, unsupported or garbled input.</summary>
@@ -385,7 +415,7 @@ public static class MaskingEngine
                 }
 
                 var masked = ApplyToValue(decoded, tokens, regex, replacement);
-                return JsonValue.Create(masked?.ToJsonString() ?? "null");
+                return JsonValue.Create(masked?.ToJsonString(Readable) ?? "null");
             }
 
             return ApplyToRawString(str, regex, replacement);

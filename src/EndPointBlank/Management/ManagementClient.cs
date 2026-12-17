@@ -79,7 +79,10 @@ public sealed class ManagementClient : IDisposable
     /// <param name="options">The settings.</param>
     /// <exception cref="ConfigurationException">When the key is not a management key. The value is not repeated.</exception>
     /// <exception cref="ArgumentException">When the base URL is not an http or https URL, or carries userinfo, a query or a fragment.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">When <see cref="ManagementClientOptions.MaxRetries"/> is negative.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// When <see cref="ManagementClientOptions.MaxRetries"/> or <see cref="ManagementClientOptions.MaxRetryWait"/> is
+    /// negative, or <see cref="ManagementClientOptions.Timeout"/> is not positive (nor infinite).
+    /// </exception>
     public ManagementClient(ManagementClientOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -95,6 +98,16 @@ public sealed class ManagementClient : IDisposable
         if (options.MaxRetries < 0)
         {
             throw new ArgumentOutOfRangeException(nameof(options), options.MaxRetries, "MaxRetries must be 0 or more.");
+        }
+
+        if (options.Timeout <= TimeSpan.Zero && options.Timeout != System.Threading.Timeout.InfiniteTimeSpan)
+        {
+            throw new ArgumentOutOfRangeException(nameof(options), options.Timeout, "Timeout must be positive or Timeout.InfiniteTimeSpan.");
+        }
+
+        if (options.MaxRetryWait < TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(options), options.MaxRetryWait, "MaxRetryWait must be zero or more.");
         }
 
         BaseUrl = CheckBaseUrl(options.BaseUrl);
@@ -146,7 +159,7 @@ public sealed class ManagementClient : IDisposable
     /// <param name="cancellationToken">Cancels the call.</param>
     /// <returns>The organization.</returns>
     public async Task<Organization> GetOrganizationAsync(CancellationToken cancellationToken = default) =>
-        new(await Resource.OneAsync(_transport, HttpMethod.Get, "/organization", null, null, cancellationToken).ConfigureAwait(false));
+        new(await ManagementResource.OneAsync(_transport, HttpMethod.Get, "/organization", null, null, cancellationToken).ConfigureAwait(false));
 
     /// <summary>
     /// The applications, environments and credentials of one of your managed clients, sent under
@@ -186,7 +199,7 @@ public sealed class ManagedClient
 {
     internal ManagedClient(ManagementTransport transport, string clientId)
     {
-        var prefix = "/clients/" + Resource.Seg(clientId, nameof(clientId));
+        var prefix = "/clients/" + ManagementResource.Seg(clientId, nameof(clientId));
         ClientId = clientId;
         Applications = new ApplicationsResource(transport, prefix);
         Environments = new EnvironmentsResource(transport, prefix);
@@ -210,9 +223,9 @@ public sealed class ManagedClient
 }
 
 /// <summary>Request plumbing shared by the resources.</summary>
-public abstract class Resource
+public abstract class ManagementResource
 {
-    private protected Resource(ManagementTransport transport, string prefix)
+    private protected ManagementResource(ManagementTransport transport, string prefix)
     {
         Transport = transport;
         Prefix = prefix;

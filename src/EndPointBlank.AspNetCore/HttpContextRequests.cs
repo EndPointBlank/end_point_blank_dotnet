@@ -33,7 +33,9 @@ public static class HttpContextRequests
         }
 
         var port = context.Connection.LocalPort;
-        return new InboundRequest(request.Method, (request.PathBase + request.Path).Value ?? "/", headers)
+        // Path without PathBase, as Python reports PATH_INFO without SCRIPT_NAME: the same request reports the same
+        // path (and the same /vN/ version) however the application is mounted.
+        return new InboundRequest(request.Method, request.Path.HasValue ? request.Path.Value! : "/", headers)
         {
             QueryString = request.QueryString.HasValue ? request.QueryString.Value!.TrimStart('?') : null,
             Scheme = request.Scheme,

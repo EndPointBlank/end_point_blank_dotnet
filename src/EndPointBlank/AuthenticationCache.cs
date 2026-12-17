@@ -78,8 +78,7 @@ public sealed class AuthenticationCache
                 RemoveLocked(oldest.Value);
             }
 
-            _cache[hashed] = new Entry(value, now, now.AddSeconds(ttl));
-            _order.AddLast(hashed);
+            _cache[hashed] = new Entry(value, now, now.AddSeconds(ttl), _order.AddLast(hashed));
         }
     }
 
@@ -162,13 +161,14 @@ public sealed class AuthenticationCache
 
     private void RemoveLocked(string hashed)
     {
-        if (_cache.Remove(hashed))
+        // The entry holds its own node in the insertion order, so removal is O(1), not a list scan.
+        if (_cache.Remove(hashed, out var entry))
         {
-            _order.Remove(hashed);
+            _order.Remove(entry.Node);
         }
     }
 
     private static string Hash(string key) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
 
-    private sealed record Entry(object Value, DateTimeOffset WrittenAt, DateTimeOffset ExpiresAt);
+    private sealed record Entry(object Value, DateTimeOffset WrittenAt, DateTimeOffset ExpiresAt, LinkedListNode<string> Node);
 }

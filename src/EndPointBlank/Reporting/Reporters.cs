@@ -27,6 +27,9 @@ public static class LogLevels
 /// <summary>Base of the four reporters: never throws into the application; failures are logged.</summary>
 public abstract class ReporterBase
 {
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MaskingRule, object> CheckedRules = new();
+    private static readonly object CheckedMarker = new();
+
     private protected ReporterBase(Func<EndPointBlankOptions> options, ReportSender sender, ILogger logger, TimeProvider time)
     {
         Options = options;
@@ -64,7 +67,26 @@ public abstract class ReporterBase
     private protected JsonObject Mask(JsonObject payload, string recordType)
     {
         var options = Options();
+        WarnAboutUnusableRules(options.MaskingRules);
         return MaskingEngine.Apply(payload, recordType, options.MaskingRules, options.MaskHook);
+    }
+
+    /// <summary>An unusable rule is a silent no-op in the engine (as in Python); say so once per rule instance.</summary>
+    private void WarnAboutUnusableRules(IReadOnlyList<MaskingRule> rules)
+    {
+        foreach (var rule in rules)
+        {
+            if (rule is null || CheckedRules.TryGetValue(rule, out _))
+            {
+                continue;
+            }
+
+            CheckedRules.AddOrUpdate(rule, CheckedMarker);
+            if (rule.Enabled && MaskingEngine.Problem(rule) is { } problem)
+            {
+                Logger.LogWarning("EndPointBlank masking rule for {Target} masks nothing: {Problem}", rule.Target, problem);
+            }
+        }
     }
 
     private protected static JsonObject DataNode(IReadOnlyDictionary<string, object?>? data)

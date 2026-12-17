@@ -17,7 +17,6 @@ internal sealed class IntakeHttp : IDisposable
     internal static readonly TimeSpan RetryPause = TimeSpan.FromMilliseconds(200);
 
     private readonly HttpClient _client;
-    private readonly bool _ownsClient;
     private readonly ILogger _logger;
 
     public IntakeHttp(HttpMessageHandler? handler, ILogger logger)
@@ -33,7 +32,6 @@ internal sealed class IntakeHttp : IDisposable
         }
 
         _client.Timeout = Timeout.InfiniteTimeSpan;
-        _ownsClient = true;
     }
 
     /// <summary>The pause between attempts. Replaced in tests.</summary>
@@ -138,11 +136,5 @@ internal sealed class IntakeHttp : IDisposable
         }
     }
 
-    public void Dispose()
-    {
-        if (_ownsClient)
-        {
-            _client.Dispose();
-        }
-    }
+    public void Dispose() => _client.Dispose();
 }

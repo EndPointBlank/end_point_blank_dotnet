@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 namespace EndPointBlank.Management;
 
 /// <summary><c>/api_packages</c>: API packages and the endpoints each publishes.</summary>
-public sealed class ApiPackagesResource : Resource
+public sealed class ApiPackagesResource : ManagementResource
 {
     internal ApiPackagesResource(ManagementTransport transport) : base(transport, string.Empty)
     {
@@ -103,7 +103,7 @@ public sealed class ApiPackagesResource : Resource
 }
 
 /// <summary><c>GET /endpoints</c>: the endpoints of your applications.</summary>
-public sealed class EndpointsResource : Resource
+public sealed class EndpointsResource : ManagementResource
 {
     internal EndpointsResource(ManagementTransport transport) : base(transport, string.Empty)
     {
@@ -130,7 +130,7 @@ public sealed class EndpointsResource : Resource
 }
 
 /// <summary><c>/clients</c>: client invites, managed clients, their package assignments and direct grants.</summary>
-public sealed class ClientsResource : Resource
+public sealed class ClientsResource : ManagementResource
 {
     internal ClientsResource(ManagementTransport transport) : base(transport, string.Empty)
     {
@@ -364,7 +364,7 @@ public sealed class ClientsResource : Resource
 }
 
 /// <summary><c>/applications</c> of the key's organization, or of a managed client.</summary>
-public sealed class ApplicationsResource : Resource
+public sealed class ApplicationsResource : ManagementResource
 {
     internal ApplicationsResource(ManagementTransport transport, string prefix) : base(transport, prefix)
     {
@@ -489,7 +489,7 @@ public sealed class ApplicationsResource : Resource
 }
 
 /// <summary><c>/environments</c> of the key's organization, or of a managed client.</summary>
-public sealed class EnvironmentsResource : Resource
+public sealed class EnvironmentsResource : ManagementResource
 {
     internal EnvironmentsResource(ManagementTransport transport, string prefix) : base(transport, prefix)
     {
@@ -556,7 +556,7 @@ public sealed class EnvironmentsResource : Resource
 }
 
 /// <summary><c>/credentials</c>: runtime credentials of the key's organization, or of a managed client.</summary>
-public sealed class CredentialsResource : Resource
+public sealed class CredentialsResource : ManagementResource
 {
     internal CredentialsResource(ManagementTransport transport, string prefix) : base(transport, prefix)
     {
