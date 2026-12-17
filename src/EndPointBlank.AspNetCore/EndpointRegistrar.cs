@@ -61,13 +61,12 @@ internal sealed class EndpointRegistrar : IHostedService
         var versions = new Dictionary<(string Path, string Method), List<string>>();
         foreach (var endpoint in endpoints.OfType<RouteEndpoint>())
         {
-            var raw = endpoint.RoutePattern.RawText;
-            if (raw is null)
+            var path = RouteEndpointPatterns.Pattern(endpoint);
+            if (path is null)
             {
                 continue;
             }
 
-            var path = RoutePatterns.Normalize(raw);
             var methods = endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods;
             if (methods is null || methods.Count == 0)
             {

@@ -45,14 +45,15 @@ public static class HttpContextRequests
     }
 
     /// <summary>
-    /// The matched route pattern, normalized (<c>/students/{id}</c>), or <c>null</c> when no route matched.
+    /// The matched route pattern, normalized (<c>/students/{id}</c>), or <c>null</c> when no route matched. A
+    /// conventionally routed MVC action answers its own route (<c>/Home/Index/{id}</c>), not the shared template.
     /// </summary>
     /// <param name="context">The context.</param>
     /// <returns>The pattern.</returns>
     public static string? RoutePattern(this HttpContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        return context.GetEndpoint() is RouteEndpoint { RoutePattern.RawText: { } raw } ? RoutePatterns.Normalize(raw) : null;
+        return context.GetEndpoint() is RouteEndpoint endpoint ? RouteEndpointPatterns.Pattern(endpoint) : null;
     }
 
     /// <summary>
