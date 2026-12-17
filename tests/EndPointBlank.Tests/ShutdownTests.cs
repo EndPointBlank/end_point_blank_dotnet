@@ -105,6 +105,41 @@ public class ShutdownTests
     }
 }
 
+/// <summary>Host shutdown in delayed mode is bounded by ShutdownTimeout in total, not the host's own budget plus it (QA F2).</summary>
+public class HostShutdownBoundTests
+{
+    [Fact]
+    public async Task Stopping_and_disposing_the_host_with_intake_hanging_takes_about_the_shutdown_timeout()
+    {
+        var intake = new HangingServer();
+        var runtime = new EndPointBlankRuntime(TestRuntime.Options(o =>
+        {
+            o.LogMode = LogMode.Delayed;
+            o.ShutdownTimeout = TimeSpan.FromMilliseconds(500);
+        }), intakeHandler: intake);
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Services.Configure<Microsoft.Extensions.Hosting.HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(30));
+        builder.Services.AddSingleton(runtime);
+        builder.Services.AddEndPointBlank(configureAspNetCore: o => o.RegisterEndpointsOnStartup = false);
+        var app = builder.Build();
+        await app.StartAsync();
+        for (var i = 0; i < 100; i++)
+        {
+            await runtime.Logs.InfoAsync("entry " + i);
+        }
+
+        await TestApp.WaitForAsync(() => intake.Calls > 0, "a send in flight");
+
+        var clock = Stopwatch.StartNew();
+        await app.StopAsync().WaitAsync(TimeSpan.FromSeconds(15));
+        await app.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(15));
+        await runtime.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(15)); // an instance registration is not disposed by the container
+
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3), $"took {clock.Elapsed}");
+    }
+}
+
 /// <summary>A shutdown timeout too large for a timer means "wait until sent", never a failed dispose (review N2).</summary>
 public class ShutdownTimeoutRangeTests
 {

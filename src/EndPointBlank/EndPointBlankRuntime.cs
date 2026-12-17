@@ -103,6 +103,27 @@ public sealed class EndPointBlankRuntime : IAsyncDisposable, IDisposable
     public Task FlushAsync(CancellationToken cancellationToken = default) => _sender.FlushAsync(cancellationToken);
 
     /// <summary>
+    /// Waits until every queued report is sent, for no longer than <see cref="EndPointBlankOptions.ShutdownTimeout"/>
+    /// (or <paramref name="cancellationToken"/>). That budget is shared with <see cref="DisposeAsync"/>, which then
+    /// waits only for what is left of it, so flushing and disposing together stay within one ShutdownTimeout.
+    /// </summary>
+    /// <param name="cancellationToken">Stops waiting early, e.g. the host's own shutdown token.</param>
+    /// <returns>A task that completes when the queues are empty or the budget ran out; it never throws on timeout.</returns>
+    internal async Task FlushForShutdownAsync(CancellationToken cancellationToken)
+    {
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        budget.CancelAfter(_sender.BeginShutdown());
+        try
+        {
+            await _sender.FlushAsync(budget.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (budget.IsCancellationRequested)
+        {
+            // Out of time: DisposeAsync cancels the sends in flight and drops the rest.
+        }
+    }
+
+    /// <summary>
     /// Sends what is queued (<see cref="LogMode.Delayed"/>) for at most
     /// <see cref="EndPointBlankOptions.ShutdownTimeout"/>, then cancels the sends in flight, drops the rest, stops
     /// the workers and releases the HTTP connection pool. Reports written afterwards are dropped.

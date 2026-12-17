@@ -30,6 +30,7 @@ internal sealed class ReportSender : IAsyncDisposable, IDisposable
     private readonly object _lock = new();
     private readonly Dictionary<ReportStream, DelayedQueue> _queues = new();
     private bool _disposed;
+    private long _shutdownDeadline; // Stopwatch timestamp; 0 until shutdown begins
 
     public ReportSender(Func<EndPointBlankOptions> options, IntakeHttp http, ILogger logger)
     {
@@ -84,13 +85,34 @@ internal sealed class ReportSender : IAsyncDisposable, IDisposable
     }
 
     /// <summary>
-    /// Sends what is queued for at most <see cref="EndPointBlankOptions.ShutdownTimeout"/>, then cancels the sends
-    /// in flight, drops what is left and stops the workers.
+    /// Starts the shutdown clock (once): from now on, flushing for shutdown and disposing share one
+    /// <see cref="EndPointBlankOptions.ShutdownTimeout"/> between them.
+    /// </summary>
+    /// <returns>How much of the shutdown budget is left, or <see cref="Timeout.InfiniteTimeSpan"/>.</returns>
+    public TimeSpan BeginShutdown()
+    {
+        var timeout = _options().ShutdownTimeout;
+        if (timeout == Timeout.InfiniteTimeSpan)
+        {
+            return timeout;
+        }
+
+        var deadline = System.Diagnostics.Stopwatch.GetTimestamp()
+            + (long)(timeout.TotalSeconds * System.Diagnostics.Stopwatch.Frequency);
+        Interlocked.CompareExchange(ref _shutdownDeadline, deadline, 0);
+        var left = System.Diagnostics.Stopwatch.GetElapsedTime(System.Diagnostics.Stopwatch.GetTimestamp(), Interlocked.Read(ref _shutdownDeadline));
+        return left > TimeSpan.Zero ? left : TimeSpan.Zero;
+    }
+
+    /// <summary>
+    /// Sends what is queued for what is left of <see cref="EndPointBlankOptions.ShutdownTimeout"/> (all of it unless
+    /// a shutdown flush already started the clock), then cancels the sends in flight, drops what is left and stops
+    /// the workers.
     /// </summary>
     public async ValueTask DisposeAsync()
     {
+        var timeout = BeginShutdown();
         var queues = Stop();
-        var timeout = _options().ShutdownTimeout;
         await Task.WhenAll(queues.Select(q => q.DrainAsync(timeout))).ConfigureAwait(false);
     }
 

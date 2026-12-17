@@ -81,7 +81,7 @@ still takes effect, as long as no explicit value was set for that setting.
 | `Environment` | `ENDPOINTBLANK_ENV` | `null` | Runtime environment name (e.g. `"production"`). |
 | `WorkerCount` | — | `4` | Background workers per report stream when `LogMode = LogMode.Delayed`. Less than 1 throws. |
 | `LogMode` | — | `LogMode.Direct` | `Direct` sends each report as it is written; `Delayed` queues it for background workers. |
-| `ShutdownTimeout` | — | 5 seconds | How long `DisposeAsync` keeps sending queued reports before it cancels and drops the rest. `Timeout.InfiniteTimeSpan` or a value over about 24.8 days (`TimeSpan.MaxValue`) waits until everything is sent; any other negative value throws. |
+| `ShutdownTimeout` | — | 5 seconds | How long shutdown (the host's flush plus `DisposeAsync`, together) keeps sending queued reports before it cancels and drops the rest. `Timeout.InfiniteTimeSpan` or a value over about 24.8 days (`TimeSpan.MaxValue`) waits until everything is sent; any other negative value throws. |
 | `VersionFinder` | — | `null` | Optional `Func<InboundRequest, string?>` for custom API-version detection, overriding the built-in header/query/path lookup. |
 | `ApplicationVersion` | — | `null` | Overrides the app version sent with endpoint registration (`app_version`). |
 | `TokenTtl` | — | `null` | Optional access-token TTL in seconds, sent to the token endpoint. Less than 1 throws. |
@@ -390,9 +390,11 @@ to four, and drop records once 500 are waiting. Call `runtime.FlushAsync()` to w
 queue. Writer failures are caught and logged through `ILogger`. They never throw into your
 application.
 
-Shutdown is bounded. With `AddEndPointBlank()`, the host flushes the queues when it stops, within
-its own shutdown timeout. `runtime.DisposeAsync()` then keeps sending for at most
-`ShutdownTimeout` before it cancels the sends in flight and drops what is left. The synchronous
+Shutdown is bounded by `ShutdownTimeout` in total. With `AddEndPointBlank()`, the host flushes
+the queues when it stops, for at most `ShutdownTimeout` (or the host's own shutdown timeout, if
+shorter). `runtime.DisposeAsync()` then waits only for what is left of the same `ShutdownTimeout`
+before it cancels the sends in flight and drops what is left; without a host flush first, it waits
+for the whole `ShutdownTimeout`. The synchronous
 `Dispose()` never blocks: it drops queued reports at once. The process-wide
 `EndPointBlankSdk.Current` is never disposed, so call `await EndPointBlankSdk.Current.FlushAsync()`
 before your process exits.

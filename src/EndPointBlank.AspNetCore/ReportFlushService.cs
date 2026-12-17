@@ -4,9 +4,10 @@ using Microsoft.Extensions.Hosting;
 namespace EndPointBlank.AspNetCore;
 
 /// <summary>
-/// Sends queued reports (<see cref="LogMode.Delayed"/>) when the host stops, within the host's own shutdown budget.
-/// Whatever is still queued when that budget runs out is left to the runtime's bounded
-/// <see cref="EndPointBlankRuntime.DisposeAsync"/> (<see cref="EndPointBlankOptions.ShutdownTimeout"/>).
+/// Sends queued reports (<see cref="LogMode.Delayed"/>) when the host stops, within
+/// <see cref="EndPointBlankOptions.ShutdownTimeout"/> (and the host's own budget). Whatever is still queued when it
+/// runs out is dropped by the runtime's <see cref="EndPointBlankRuntime.DisposeAsync"/>, which only waits for what is
+/// left of the same ShutdownTimeout.
 /// </summary>
 internal sealed class ReportFlushService : IHostedService
 {
@@ -26,13 +27,8 @@ internal sealed class ReportFlushService : IHostedService
             return;
         }
 
-        try
-        {
-            await runtime.FlushAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            // The host's shutdown budget ran out; disposal drops what is left after ShutdownTimeout.
-        }
+        // Bounded by ShutdownTimeout as well as the host's budget; disposal then waits only for what is left of
+        // ShutdownTimeout, so the whole shutdown takes about ShutdownTimeout at most, not the host's budget plus it.
+        await runtime.FlushForShutdownAsync(cancellationToken).ConfigureAwait(false);
     }
 }
