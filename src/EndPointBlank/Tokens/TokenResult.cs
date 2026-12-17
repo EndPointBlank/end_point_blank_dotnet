@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 namespace EndPointBlank.Tokens;
 
@@ -36,12 +37,25 @@ public enum TokenOutcome
 /// The parsed response body, or <c>null</c>. On <see cref="TokenOutcome.Success"/> it carries
 /// <c>token</c>, <c>expired_at</c> and <c>base_url</c>.
 /// </param>
-public sealed record TokenResult(TokenOutcome Outcome, int? Status = null, JsonObject? Payload = null)
+/// <remarks>
+/// <see cref="Payload"/> and <see cref="Token"/> carry the bearer token on success, so neither is printed by
+/// <see cref="object.ToString"/> nor written by JSON serialization: logging a result never leaks the token.
+/// </remarks>
+public sealed record TokenResult(TokenOutcome Outcome, int? Status = null, [property: JsonIgnore] JsonObject? Payload = null)
 {
     /// <summary>The minted token on success, else <c>null</c>.</summary>
+    [JsonIgnore]
     public string? Token => Outcome == TokenOutcome.Success ? Payload?["token"]?.GetValue<string>() : null;
 
     /// <summary>The same outcome and status without the payload.</summary>
     /// <returns>The copy.</returns>
     public TokenResult WithoutPayload() => new(Outcome, Status);
+
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("Outcome = ").Append(Outcome);
+        builder.Append(", Status = ").Append(Status?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "null");
+        builder.Append(", Payload = ").Append(Payload is null ? "null" : "[redacted]");
+        return true;
+    }
 }

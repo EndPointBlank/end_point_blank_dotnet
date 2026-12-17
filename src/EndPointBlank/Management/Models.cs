@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 namespace EndPointBlank.Management;
 
@@ -29,15 +30,70 @@ internal static class J
 /// Base of every management API model. <see cref="Raw"/> keeps the object the model was built from, so a
 /// field the API adds later is readable before this SDK names it.
 /// </summary>
+/// <remarks>
+/// Secrets (<see cref="Credential.ClientSecret"/>, <see cref="Client.InviteCode"/>, <see cref="PortalSession.Url"/>)
+/// are readable only from their own properties, which JSON serialization skips: <see cref="Raw"/> leaves them out, so
+/// serializing or destructure-logging a model never writes a secret.
+/// </remarks>
 public abstract class ManagementModel
 {
+    /// <summary>Keys that hold a bearer secret wherever they appear.</summary>
+    private static readonly string[] SecretKeys = { "client_secret", "invite_code" };
+
+    private readonly JsonObject _raw;
+
     private protected ManagementModel(JsonObject raw)
     {
-        Raw = raw;
+        _raw = raw;
     }
 
-    /// <summary>The JSON object this model was read from.</summary>
-    public JsonObject Raw { get; }
+    /// <summary>
+    /// A copy of the JSON object this model was read from, without its secrets (<c>client_secret</c> and
+    /// <c>invite_code</c> at any depth, and a portal session's <c>url</c>). Changing it changes nothing.
+    /// </summary>
+    public JsonObject Raw
+    {
+        get
+        {
+            var copy = (JsonObject)_raw.DeepClone();
+            Redact(copy);
+            foreach (var key in TopLevelSecretKeys)
+            {
+                copy.Remove(key);
+            }
+
+            return copy;
+        }
+    }
+
+    /// <summary>Keys of this model's own object that hold a bearer secret, besides <see cref="SecretKeys"/>.</summary>
+    private protected virtual IEnumerable<string> TopLevelSecretKeys => Array.Empty<string>();
+
+    private static void Redact(JsonNode? node)
+    {
+        switch (node)
+        {
+            case JsonObject o:
+                foreach (var key in SecretKeys)
+                {
+                    o.Remove(key);
+                }
+
+                foreach (var (_, child) in o)
+                {
+                    Redact(child);
+                }
+
+                break;
+            case JsonArray a:
+                foreach (var child in a)
+                {
+                    Redact(child);
+                }
+
+                break;
+        }
+    }
 }
 
 /// <summary>One page of a list. Enumerating a page enumerates its items.</summary>
@@ -566,7 +622,8 @@ public sealed class Client : ManagementModel
     /// <summary>The client's organization.</summary>
     public OrganizationRef? ClientOrganization { get; }
 
-    /// <summary>The invite code to share with the client, while pending and for a write key. A bearer secret.</summary>
+    /// <summary>The invite code to share with the client, while pending and for a write key. A bearer secret, never serialized.</summary>
+    [JsonIgnore]
     public string? InviteCode { get; }
 
     /// <summary>The contacts (on a single client only).</summary>
@@ -629,7 +686,8 @@ public sealed class PortalSession : ManagementModel
     /// <summary>The managed client.</summary>
     public string? ClientId { get; }
 
-    /// <summary>The link. Redirect the user's browser to it; never render, log or email it.</summary>
+    /// <summary>The link. Redirect the user's browser to it; never render, log or email it. Never serialized.</summary>
+    [JsonIgnore]
     public string? Url { get; }
 
     /// <summary>When the link expires.</summary>
@@ -637,6 +695,9 @@ public sealed class PortalSession : ManagementModel
 
     /// <summary>The return URL the portal links back to, or <c>null</c>.</summary>
     public string? ReturnUrl { get; }
+
+    /// <inheritdoc />
+    private protected override IEnumerable<string> TopLevelSecretKeys => new[] { "url" };
 
     /// <inheritdoc />
     public override string ToString() => $"PortalSession {{ ClientId = {ClientId}, ExpiresAt = {ExpiresAt}, ReturnUrl = {ReturnUrl} }}";
@@ -798,7 +859,7 @@ public sealed class PreviousSecret : ManagementModel
 /// <summary>
 /// A runtime client credential. <see cref="ClientSecret"/> is set only on the answer to a create or a
 /// rotate — the one time the API returns it — and is <c>null</c> on every read. It is left out of
-/// <see cref="ToString"/> and never logged; <see cref="ManagementModel.Raw"/> holds it too.
+/// <see cref="ToString"/>, JSON serialization and <see cref="ManagementModel.Raw"/>, and never logged.
 /// </summary>
 public sealed class Credential : ManagementModel
 {
@@ -847,7 +908,8 @@ public sealed class Credential : ManagementModel
     /// <summary>When it was last changed.</summary>
     public string? UpdatedAt { get; }
 
-    /// <summary>The secret, on a create or rotate answer only. Store it where your runtime reads it; do not print it.</summary>
+    /// <summary>The secret, on a create or rotate answer only. Store it where your runtime reads it; do not print it. Never serialized.</summary>
+    [JsonIgnore]
     public string? ClientSecret { get; }
 
     /// <inheritdoc />
