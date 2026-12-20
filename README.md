@@ -15,10 +15,9 @@ There are two packages:
 
 ## Installation
 
-The packages are **not yet published to NuGet**. Until they are, build them from source
-(`dotnet pack -c Release`) and add the output folder as a local package source.
-
-Once they are published:
+Both packages are on nuget.org:
+[EndPointBlank](https://www.nuget.org/packages/EndPointBlank) and
+[EndPointBlank.AspNetCore](https://www.nuget.org/packages/EndPointBlank.AspNetCore).
 
 ```sh
 dotnet add package EndPointBlank.AspNetCore   # ASP.NET Core apps (brings in EndPointBlank)
