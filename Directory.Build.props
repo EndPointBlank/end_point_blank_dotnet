@@ -30,7 +30,6 @@
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
 
-    <!-- Checks the package's shape on every pack; set PackageValidationBaselineVersion after the first release. -->
     <EnablePackageValidation>true</EnablePackageValidation>
   </PropertyGroup>
 
