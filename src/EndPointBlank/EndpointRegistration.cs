@@ -7,7 +7,7 @@ namespace EndPointBlank;
 /// <summary>One endpoint to register: its route pattern, method and the API versions it serves.</summary>
 /// <param name="Path">The route pattern, normalized with <see cref="RoutePatterns.Normalize"/> (e.g. <c>/students/{id}</c>).</param>
 /// <param name="HttpMethod">The HTTP method, upper case.</param>
-/// <param name="EndpointVersions">The versions it serves (e.g. <c>["v1", "v2"]</c>); may be empty.</param>
+/// <param name="EndpointVersions">The versions it serves (e.g. <c>["1", "2"]</c>, the number alone, as <see cref="VersionFinder"/> answers it); may be empty.</param>
 public sealed record EndpointDescriptor(string Path, string HttpMethod, IReadOnlyList<string> EndpointVersions);
 
 /// <summary>
