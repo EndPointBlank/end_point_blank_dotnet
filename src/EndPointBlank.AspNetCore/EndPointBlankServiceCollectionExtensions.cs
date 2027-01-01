@@ -103,7 +103,7 @@ public static class EndPointBlankServiceCollectionExtensions
     /// <summary>Declares the API versions these endpoints serve, published by endpoint registration.</summary>
     /// <typeparam name="TBuilder">The builder type.</typeparam>
     /// <param name="builder">The endpoint or group.</param>
-    /// <param name="versions">The versions, e.g. <c>"v1", "v2"</c>.</param>
+    /// <param name="versions">The versions, the number alone: <c>"1", "2"</c>, not <c>"v1"</c>. They are compared exactly.</param>
     /// <returns>The builder.</returns>
     public static TBuilder WithEndPointBlankVersions<TBuilder>(this TBuilder builder, params string[] versions)
         where TBuilder : IEndpointConventionBuilder

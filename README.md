@@ -418,11 +418,18 @@ before your process exits.
 and an endpoint without method metadata is published as GET.
 
 ```csharp
-app.MapGet("/api/v1/users", ...).WithEndPointBlankVersions("v1", "v2");
+app.MapGet("/api/v1/users", ...).WithEndPointBlankVersions("1", "2");
 
-[EndPointBlankVersions("v1")]
+[EndPointBlankVersions("1")]
 public IActionResult List() => ...;
 ```
+
+**Declare a version as the number alone: `"1"`, not `"v1"`.** The SDK reads
+`Accept: application/vnd.api.v1+json`, `X-Api-Version: v1`, `?version=v1` and `/v1/` all as `"1"`,
+and EndPointBlank compares the two strings exactly. An endpoint declared as `"v1"` is still
+authorized, but its calls are not counted against that version, and callers never get its
+`Deprecation` and `Sunset` headers. With your own `VersionFinder`, declare exactly the strings it
+returns.
 
 Versions may be declared more than once. They merge in declaration order without duplicates.
 Lifecycle state (Current, Deprecated, ...) is managed in the EndPointBlank portal. To register at
@@ -694,7 +701,7 @@ app.UseEndPointBlank();          // after routing (implicit in minimal hosting),
 
 app.MapGet("/students/{id:int}", (int id) => new { id })
    .RequireEndPointBlankAuthorization()
-   .WithEndPointBlankVersions("v1");
+   .WithEndPointBlankVersions("1");
 app.MapControllers();
 app.Run();
 ```

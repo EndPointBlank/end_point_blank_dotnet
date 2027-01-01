@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.1
+
+### Fixed
+
+- **Documentation.** The endpoint registration examples declared versions as `"v1"`, which never
+  matches the `"1"` that `VersionFinder` reads from a request. They now use `"1"`, and the README
+  says why. An endpoint already registered as `"v1"` should change to `"1"`: until it does, its calls
+  are not counted against that version and its `Deprecation` and `Sunset` headers are never sent.
+- **Package README.** The copy shown on nuget.org no longer says the packages are not yet published.
+
 ## 0.1.0
 
 First release of the .NET SDK. It ports the Python SDK (0.14.0) and keeps its wire contract:

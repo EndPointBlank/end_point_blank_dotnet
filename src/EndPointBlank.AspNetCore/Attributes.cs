@@ -42,7 +42,7 @@ public sealed class EndPointBlankAuthenticatedAttribute : Attribute, IAsyncAutho
 public sealed class EndPointBlankVersionsAttribute : Attribute
 {
     /// <summary>Declares versions.</summary>
-    /// <param name="versions">The versions, e.g. <c>"v1", "v2"</c>.</param>
+    /// <param name="versions">The versions, the number alone: <c>"1", "2"</c>, not <c>"v1"</c>. They are compared exactly.</param>
     public EndPointBlankVersionsAttribute(params string[] versions)
     {
         Versions = versions ?? Array.Empty<string>();
